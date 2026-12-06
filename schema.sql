@@ -1,0 +1,14 @@
+CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, pw_hash TEXT NOT NULL, salt TEXT NOT NULL, created_at INTEGER);
+CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL);
+CREATE TABLE groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, owner_id TEXT NOT NULL, created_at INTEGER);
+CREATE TABLE members (group_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('owner','organizer','viewer')), joined_at INTEGER, PRIMARY KEY (group_id, user_id));
+CREATE INDEX members_user ON members(user_id);
+CREATE TABLE invites (id TEXT PRIMARY KEY, group_id TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('organizer','viewer')), token_hash TEXT UNIQUE NOT NULL, created_by TEXT, expires_at INTEGER NOT NULL, used_at INTEGER, revoked_at INTEGER, created_at INTEGER);
+CREATE TABLE players (id TEXT PRIMARY KEY, group_id TEXT NOT NULL, full_name TEXT NOT NULL, nickname TEXT, photo_key TEXT, phone TEXT, notes TEXT, is_active INTEGER NOT NULL DEFAULT 1, is_guest INTEGER NOT NULL DEFAULT 0, created_at INTEGER, updated_at INTEGER);
+CREATE UNIQUE INDEX players_name ON players(group_id, lower(full_name)) WHERE is_guest = 0;
+CREATE INDEX players_group ON players(group_id);
+CREATE TABLE matches (id TEXT PRIMARY KEY, group_id TEXT NOT NULL, match_date INTEGER NOT NULL, created_by TEXT, fdg INTEGER, mode TEXT, hist_window INTEGER, score REAL, toss_winner TEXT, toss_result TEXT, toss_decision TEXT, updated_at INTEGER);
+CREATE INDEX matches_group ON matches(group_id, match_date DESC);
+CREATE TABLE match_players (match_id TEXT NOT NULL, player_id TEXT NOT NULL, team TEXT, is_substitute INTEGER NOT NULL DEFAULT 0, is_captain INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (match_id, player_id));
+CREATE TABLE tosses (id TEXT PRIMARY KEY, group_id TEXT NOT NULL, match_id TEXT, result TEXT, winner TEXT, decision TEXT, created_by TEXT, created_at INTEGER);
+CREATE TABLE photos (key TEXT PRIMARY KEY, group_id TEXT NOT NULL, data TEXT NOT NULL);
