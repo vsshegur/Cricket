@@ -10,9 +10,10 @@ export default function Match({ gid, role, onScore }: { gid: string; role: strin
   const saveId = useRef(crypto.randomUUID())
   const [savedId,setSavedId]=useState('')
   const { list, urls, reload } = usePlayers(gid)
-  const [step, setStep] = useState<'pick' | 'setup' | 'teams' | 'done'>('pick')
+  const [step, setStep] = useState<'purpose' | 'pick' | 'setup' | 'teams' | 'done'>('purpose')
+  const [purpose,setPurpose]=useState<'teams'|'scorecard'>('scorecard')
   const [sel, setSel] = useState<string[]>([]), [fdg, setFdg] = useState<string[]>([]), [q, setQ] = useState(''), [guest, setGuest] = useState('')
-  const [mode, setMode] = useState<Mode>('balanced'), [win, setWin] = useState(10), [odd, setOdd] = useState<'substitute' | 'extra'>('substitute')
+  const [mode, setMode] = useState<Mode>('balanced'), [win, setWin] = useState(10), [odd, setOdd] = useState<'substitute' | 'extra' | 'common'>('substitute')
   const [L, setL] = useState<{ A: string[]; B: string[]; S: string[] }>({ A: [], B: [], S: [] }), [hist, setHist] = useState(new Map<string, number>())
   const [caps, setCaps] = useState<{ A?: string; B?: string }>({}), [tap, setTap] = useState<string | null>(null), [capMode, setCapMode] = useState(false)
   const [toss, setToss] = useState<any>(null), [busy, setBusy] = useState(false), [err, setErr] = useState('')
@@ -35,7 +36,7 @@ export default function Match({ gid, role, onScore }: { gid: string; role: strin
         if (mode === 'random') h = new Map()
         else {
           const { matches } = await api('GET', `/groups/${gid}/matches?limit=${win || 1000}`)
-          h = buildHistory(matches.map((x: any) => ({ teamA: x.match_players.filter((r: any) => r.team === 'A' && !r.is_substitute).map((r: any) => r.player_id), teamB: x.match_players.filter((r: any) => r.team === 'B' && !r.is_substitute).map((r: any) => r.player_id) })), Infinity)
+          h = buildHistory(matches.map((x: any) => ({ teamA: x.match_players.filter((r: any) => (r.team === 'A'||r.team==='C') && !r.is_substitute).map((r: any) => r.player_id), teamB: x.match_players.filter((r: any) => (r.team === 'B'||r.team==='C') && !r.is_substitute).map((r: any) => r.player_id) })), Infinity)
         }
         setHist(h)
       }
@@ -52,23 +53,24 @@ export default function Match({ gid, role, onScore }: { gid: string; role: strin
     setL(n); setTap(null); setCaps(c => ({ A: n.A.includes(c.A!) ? c.A : undefined, B: n.B.includes(c.B!) ? c.B : undefined }))
   }
   function moveTapped() {
-    if (!tap) return; const a = where(tap); if (a === 'S') return
+    if (!tap) return; const a = where(tap); if (a === 'S' || (odd==='common'&&L.S.length)) return
     const to = a === 'A' ? 'B' : 'A'; setL({ ...L, [a]: L[a].filter(x => x !== tap), [to]: [...L[to], tap] }); setCaps(c => ({ ...c, [a]: c[a] === tap ? undefined : c[a] })); setTap(null)
   }
   async function confirmSave() {
     if (busy) return; setBusy(true); setErr('')
-    const players = [...L.A.map(id => ({ player_id: id, team: 'A', is_captain: caps.A === id })), ...L.B.map(id => ({ player_id: id, team: 'B', is_captain: caps.B === id })), ...L.S.map(id => ({ player_id: id, team: null, is_substitute: true }))]
-    try { const d=await api('POST', `/groups/${gid}/matches`, { id:saveId.current, match: { fdg: fdg.length, mode, window: win || null, score: scoreTeams(L.A, L.B, hist, mode).score, toss_winner: toss?.winner, toss_result: toss?.result, toss_decision: toss?.decision }, players }); setSavedId(d.id); setOpen(false); setStep('done') } catch (e) { setErr(msg(e)) } finally { setBusy(false) }
+    const players = [...L.A.map(id => ({ player_id: id, team: 'A', is_captain: caps.A === id })), ...L.B.map(id => ({ player_id: id, team: 'B', is_captain: caps.B === id })), ...L.S.map(id => ({ player_id: id, team: odd==='common'?'C':null, is_substitute: odd!=='common' }))]
+    try { const d=await api('POST', `/groups/${gid}/matches`, { id:saveId.current, purpose, match: { fdg: fdg.length, mode, window: win || null, score: scoreTeams(odd==='common'?[...L.A,...L.S]:L.A, odd==='common'?[...L.B,...L.S]:L.B, hist, mode).score, toss_winner: toss?.winner, toss_result: toss?.result, toss_decision: toss?.decision }, players }); setSavedId(d.id); setOpen(false); setStep('done') } catch (e) { setErr(msg(e)) } finally { setBusy(false) }
   }
   if (!canEdit) return <p className="card">Only registered players can create matches.</p>
-  const sc = scoreTeams(L.A, L.B, hist, mode)
+  const sc = scoreTeams(odd==='common'?[...L.A,...L.S]:L.A, odd==='common'?[...L.B,...L.S]:L.B, hist, mode)
 
   const sp = (id: string, c?: string) => { const p = byId(id); return { name: p?.full_name || '?', photo: urls[p?.photo_url], captain: c === id } }
-  if (step === 'done') return <div className="space-y-3"><div className="card text-center"><p className="text-xl">Match saved ✓</p><button className="btn w-full mt-3" onClick={()=>onScore(savedId)}>Start scoring</button></div><Share date={new Date()} A={L.A.map(i => sp(i, caps.A))} B={L.B.map(i => sp(i, caps.B))} S={L.S.map(i => sp(i))} toss={toss} /><div className="card"><button className="btn w-full" onClick={() => { saveId.current=crypto.randomUUID(); setStep('pick'); setSel([]); setFdg([]); setToss(null) }}>New match</button></div></div>
+  if (step === 'done') return <div className="space-y-3"><div className="card text-center"><p className="text-xl">{purpose==='teams'?'Teams and toss saved ✓':'Match saved ✓'}</p>{purpose==='scorecard'&&<button className="btn w-full mt-3" onClick={()=>onScore(savedId)}>Start scoring</button>}</div><Share date={new Date()} A={[...L.A.map(i => sp(i, caps.A)),...(odd==='common'?L.S.map(i=>({...sp(i),name:sp(i).name+' (Common)'})):[])]} B={[...L.B.map(i => sp(i, caps.B)),...(odd==='common'?L.S.map(i=>({...sp(i),name:sp(i).name+' (Common)'})):[])]} S={odd==='common'?[]:L.S.map(i => sp(i))} toss={toss} /><div className="card"><button className="btn w-full" onClick={() => { saveId.current=crypto.randomUUID(); setStep('purpose'); setSel([]); setFdg([]); setToss(null) }}>New match</button></div></div>
+  if(step==='purpose')return <div className="space-y-3"><h2 className="text-xl font-bold">What would you like to do?</h2><button className="card w-full text-left space-y-2" onClick={()=>{setPurpose('teams');setStep('pick')}}><b className="text-lg">Shuffle teams & toss only</b><p className="text-sm text-slate-300">Generate balanced teams, choose captains, toss, share and save team history. No scoring required.</p></button><button className="card w-full text-left space-y-2 ring-2 ring-lime-400" onClick={()=>{setPurpose('scorecard');setStep('pick')}}><b className="text-lg">Full match with scorecard</b><p className="text-sm text-slate-300">All team and toss features, plus ball-by-ball scoring, umpire transfer, live results and career statistics.</p></button></div>
   if (step === 'pick') {
     const act = list.filter(p => p.is_active && p.full_name.toLowerCase().includes(q.toLowerCase()))
     return (<div className="space-y-3">
-      <input className="inp" placeholder="Search players" value={q} onChange={e => setQ(e.target.value)} />
+      <button className="btn2 w-full text-left" onClick={()=>setStep('purpose')}>← {purpose==='teams'?'Teams & toss only':'Full match with scorecard'}</button><input className="inp" placeholder="Search players" value={q} onChange={e => setQ(e.target.value)} />
       <div className="flex gap-2"><button className="btn2 flex-1" onClick={() => setSel(act.map(p => p.id))}>Select all</button><button className="btn2 flex-1" onClick={() => setSel([])}>Clear all</button></div>
       <div className="flex gap-2"><input className="inp" placeholder="Add guest for this match" value={guest} onChange={e => setGuest(e.target.value)} /><button className="btn2" onClick={addGuest}>Add</button></div>
       {err && <p className="text-red-400 text-sm">{err}</p>}
@@ -82,22 +84,22 @@ export default function Match({ gid, role, onScore }: { gid: string; role: strin
       <p className="text-sm">Group size: {fdg.length}</p></div>
     <div className="card space-y-2"><select className="inp" value={mode} onChange={e => setMode(e.target.value as Mode)}><option value="random">Pure Random</option><option value="balanced">Balanced Random (default)</option><option value="rotation">Maximum Rotation</option></select>
       {mode !== 'random' && <select className="inp" value={win} onChange={e => setWin(+e.target.value)}><option value={5}>Last 5 matches</option><option value={10}>Last 10 matches</option><option value={20}>Last 20 matches</option><option value={0}>All matches</option></select>}
-      {sel.length % 2 === 1 && <select className="inp" value={odd} onChange={e => setOdd(e.target.value as any)}><option value="substitute">Keep one player as substitute</option><option value="extra">One team gets an extra player</option></select>}</div>
+      {sel.length % 2 === 1 && <select className="inp" value={odd} onChange={e => setOdd(e.target.value as any)}><option value="substitute">Keep one player as substitute</option><option value="extra">One team gets an extra player</option><option value="common">Common player (bats for both teams)</option></select>}</div>
     {err && <p className="text-red-400 text-sm">{err}</p>}
     <div className="flex gap-2"><button className="btn2" onClick={() => setStep('pick')}>Back</button><button className="btn flex-1" disabled={busy} onClick={() => generate()}>{busy ? 'Generating…' : 'Generate teams'}</button></div></div>)
 
-  const Team = ({ t }: { t: 'A' | 'B' }) => <div className="card space-y-2"><h3 className="font-bold">Team {t} <span className="text-slate-400 text-sm">({L[t].length})</span></h3>
+  const Team = ({ t }: { t: 'A' | 'B' }) => <div className="card space-y-2"><h3 className="font-bold">Team {t} <span className="text-slate-400 text-sm">({L[t].length+(odd==='common'?L.S.length:0)})</span></h3>
     {L[t].map(id => <button key={id} onClick={() => press(id)} className={`flex items-center gap-2 w-full p-1 rounded-lg ${tap === id ? 'bg-lime-400/20 ring-1 ring-lime-400' : ''}`}><Face id={id} /><span className="flex-1 text-left">{byId(id)?.full_name}</span>{caps[t] === id && <span className="text-xs bg-lime-400 text-slate-900 rounded px-1">C</span>}</button>)}</div>
   return (<div className="space-y-3">
     <div className="grid grid-cols-2 gap-2"><Team t="A" /><Team t="B" /></div>
-    {L.S.length > 0 && <div className="card"><p className="text-sm text-slate-400">Substitute</p>{L.S.map(id => <button key={id} onClick={() => press(id)} className={`flex items-center gap-2 p-1 rounded-lg ${tap === id ? 'ring-1 ring-lime-400' : ''}`}><Face id={id} />{byId(id)?.full_name}</button>)}</div>}
+    {L.S.length > 0 && <div className="card"><p className="text-sm text-slate-400">{odd==='common'?'Common player · bats for both teams (no bowling or credited fielding)':'Substitute'}</p>{L.S.map(id => <button key={id} onClick={() => press(id)} className={`flex items-center gap-2 p-1 rounded-lg ${tap === id ? 'ring-1 ring-lime-400' : ''}`}><Face id={id} />{byId(id)?.full_name}</button>)}</div>}
     <p className="text-xs text-slate-400">Tap one player, then another on the other team to swap. {capMode && 'Captain mode: tap a player to make captain.'}</p>
-    <div className="grid grid-cols-2 gap-2"><button className="btn2" onClick={() => generate(true)}>Shuffle again</button><button className="btn2" disabled={!tap || where(tap) === 'S'} onClick={moveTapped}>Move to other team</button>
+    <div className="grid grid-cols-2 gap-2"><button className="btn2" onClick={() => generate(true)}>Shuffle again</button><button className="btn2" disabled={!tap || where(tap) === 'S'||(odd==='common'&&L.S.length>0)} onClick={moveTapped}>Move to other team</button>
       <button className="btn2" disabled={!L.A.length||!L.B.length} onClick={() => setCaps({ A: L.A[randInt(L.A.length)], B: L.B[randInt(L.B.length)] })}>Random captains</button><button className={`btn2 ${capMode ? 'ring-2 ring-lime-400' : ''}`} onClick={() => setCapMode(!capMode)}>Pick captains</button></div>
     <div className="card text-sm">Team balance: repeated pairs {sc.repeated} · new pairs {sc.fresh} · score {sc.score.toFixed(2)}</div>
     <Toss gid={gid} onDone={setToss} />
     {err && <p className="text-red-400 text-sm">{err}</p>}
     <div className="flex gap-2"><button className="btn2" onClick={() => setStep('setup')}>Back</button><button className="btn flex-1" disabled={busy || L.A.length < 2 || L.B.length < 2} onClick={() => setOpen(true)}>Confirm teams</button></div>
-    {open && <div className="fixed inset-0 bg-black/70 grid place-items-center z-10 p-4"><div className="card space-y-3"><p>Save these teams to match history?{!toss?.decision && ' (No toss result recorded.)'}</p><div className="flex gap-2"><button className="btn2 flex-1" onClick={() => setOpen(false)}>Cancel</button><button className="btn flex-1" disabled={busy} onClick={confirmSave}>{busy ? 'Saving…' : 'Save match'}</button></div></div></div>}
+    {open && <div className="fixed inset-0 bg-black/70 grid place-items-center z-10 p-4"><div className="card space-y-3"><p>{purpose==='teams'?'Save teams and toss without scoring?':'Save these teams and prepare a scorecard?'}{!toss?.decision && ' (No toss result recorded.)'}</p><div className="flex gap-2"><button className="btn2 flex-1" onClick={() => setOpen(false)}>Cancel</button><button className="btn flex-1" disabled={busy} onClick={confirmSave}>{busy ? 'Saving…' : 'Save match'}</button></div></div></div>}
   </div>)
 }

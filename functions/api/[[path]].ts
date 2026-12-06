@@ -171,9 +171,9 @@ async function route(req:Request,env:any){
           await need(g,'player',tx);const old=await db.get('matches/'+mid,tx)
           if(old){check(old.data.created_by===me.id&&old.data.group_id===g,409,'Match ID already used');return {writes:[],value:{id:mid}}}
           const seen=new Set(),mp=[]
-          for(const x of rows){const pid=segment(x.player_id);check(!seen.has(pid)&&['A','B',null].includes(x.team),400,'Invalid player selection');seen.add(pid);const pr=await db.get(playerPath(g,pid),tx);check(pr&&pr.data.is_active,400,'Selected player unavailable');mp.push({player_id:pid,team:x.team,is_substitute:x.team===null,is_captain:!!x.is_captain&&x.team!==null})}
-          check(['A','B'].every(t=>mp.filter(x=>x.team===t).length>=2),400,'Each team requires at least two players')
-          const now=Date.now(),row={id:mid,group_id:g,created_by:me.id,match_date:now,updated_at:now,status:'ready',match_players:mp,fdg:Number.isInteger(mt.fdg)?mt.fdg:null,mode:['random','balanced','rotation'].includes(mt.mode)?mt.mode:null,hist_window:Number.isInteger(mt.window)?mt.window:null,score:Number.isFinite(mt.score)?mt.score:null,toss_winner:['A','B'].includes(mt.toss_winner)?mt.toss_winner:null,toss_result:['heads','tails'].includes(mt.toss_result)?mt.toss_result:null,toss_decision:['bat','bowl'].includes(mt.toss_decision)?mt.toss_decision:null}
+          for(const x of rows){const pid=segment(x.player_id);check(!seen.has(pid)&&['A','B','C',null].includes(x.team),400,'Invalid player selection');seen.add(pid);const pr=await db.get(playerPath(g,pid),tx);check(pr&&pr.data.is_active,400,'Selected player unavailable');mp.push({player_id:pid,team:x.team,is_substitute:x.team===null,is_captain:!!x.is_captain&&['A','B'].includes(x.team)})}
+          check(['A','B'].every(t=>mp.filter(x=>x.team===t).length>=2),400,'Each team requires at least two players');check(mp.filter(x=>x.team==='C').length<=1&&(!mp.some(x=>x.team==='C')||(mp.filter(x=>x.team==='A').length===mp.filter(x=>x.team==='B').length&&!mp.some(x=>x.team===null))),400,'Common player requires equal exclusive teams and no substitute')
+          const now=Date.now(),row={id:mid,group_id:g,created_by:me.id,match_date:now,updated_at:now,status:b.purpose==='teams'?'teams_only':'ready',purpose:b.purpose==='teams'?'teams':'scorecard',match_players:mp,fdg:Number.isInteger(mt.fdg)?mt.fdg:null,mode:['random','balanced','rotation'].includes(mt.mode)?mt.mode:null,hist_window:Number.isInteger(mt.window)?mt.window:null,score:Number.isFinite(mt.score)?mt.score:null,toss_winner:['A','B'].includes(mt.toss_winner)?mt.toss_winner:null,toss_result:['heads','tails'].includes(mt.toss_result)?mt.toss_result:null,toss_decision:['bat','bowl'].includes(mt.toss_decision)?mt.toss_decision:null}
           return {writes:[db.put('matches/'+mid,row,{exists:false})],value:{id:mid}}
         });return json(result)
       }
@@ -202,9 +202,9 @@ async function route(req:Request,env:any){
         const a=await matchDoc(mid,tx),g=a.data.group_id;await need(g,'player',tx);check(a.data.created_by===me.id,403,'Only the match creator can start scoring')
         const old=await db.get(scorePath(g,mid),tx);if(old)return {writes:[],value:readScore(old)}
         check(a.data.status==='ready',409,'This match cannot be started')
-        const teams:any={A:[],B:[]}
-        for(const x of a.data.match_players){if(x.team!=='A'&&x.team!=='B')continue;const pr=await db.get(playerPath(g,x.player_id),tx);check(pr,400,'Player no longer exists');teams[x.team].push({id:x.player_id,name:pr!.data.full_name})}
-        let s:any;try{s=newScore({id:mid,groupId:g,teams,first:b.first,rules:b.rules,actor:me.id,device:segment(b.device)})}catch(e:any){throw new HttpError(400,e.message)}
+        const teams:any={A:[],B:[]};let common:any=null
+        for(const x of a.data.match_players){if(!['A','B','C'].includes(x.team))continue;const pr=await db.get(playerPath(g,x.player_id),tx);check(pr,400,'Player no longer exists');const p={id:x.player_id,name:pr!.data.full_name};if(x.team==='C')common=p;else teams[x.team].push(p)}
+        let s:any;try{s=newScore({id:mid,groupId:g,teams,common,first:b.first,rules:b.rules,actor:me.id,device:segment(b.device)})}catch(e:any){throw new HttpError(400,e.message)}
         check(Object.values(teams).every((x:any)=>x.length*s.rules.maxBowler>=s.rules.overs),400,'Not enough bowlers for this over limit')
         return {writes:[db.put(scorePath(g,mid),{state:JSON.stringify(s)},{exists:false}),db.put(livePath(g,mid),projection(s)),db.put('matches/'+mid,{...a.data,status:'live',updated_at:Date.now(),umpire:me.id,summary:projection(s).summary})],value:s}
       });return json(scoreResponse(s))
@@ -235,8 +235,8 @@ async function route(req:Request,env:any){
         if(m==='DELETE')return {writes:[db.del('matches/'+mid)],value:null}
         check(Array.isArray(b.players)&&b.players.length>=4&&b.players.length<=61,400,'Invalid team selection')
         const seen=new Set(),mp=[]
-        for(const x of b.players){const pid=segment(x.player_id);check(!seen.has(pid)&&['A','B',null].includes(x.team),400,'Invalid player selection');seen.add(pid);check(await db.get(playerPath(g,pid),tx),400,'Unknown player');mp.push({player_id:pid,team:x.team,is_substitute:x.team===null,is_captain:!!x.is_captain&&x.team!==null})}
-        check(['A','B'].every(t=>mp.filter(x=>x.team===t).length>=2),400,'Each team requires at least two players')
+        for(const x of b.players){const pid=segment(x.player_id);check(!seen.has(pid)&&['A','B','C',null].includes(x.team),400,'Invalid player selection');seen.add(pid);check(await db.get(playerPath(g,pid),tx),400,'Unknown player');mp.push({player_id:pid,team:x.team,is_substitute:x.team===null,is_captain:!!x.is_captain&&['A','B'].includes(x.team)})}
+        check(['A','B'].every(t=>mp.filter(x=>x.team===t).length>=2),400,'Each team requires at least two players');check(mp.filter(x=>x.team==='C').length<=1&&(!mp.some(x=>x.team==='C')||(mp.filter(x=>x.team==='A').length===mp.filter(x=>x.team==='B').length&&!mp.some(x=>x.team===null))),400,'Common player requires equal exclusive teams and no substitute')
         const t=b.data||{}
         return {writes:[db.put('matches/'+mid,{...a.data,match_players:mp,toss_winner:['A','B'].includes(t.toss_winner)?t.toss_winner:null,toss_result:['heads','tails'].includes(t.toss_result)?t.toss_result:null,toss_decision:['bat','bowl'].includes(t.toss_decision)?t.toss_decision:null,updated_at:Date.now()})],value:null}
       });return json({ok:true})

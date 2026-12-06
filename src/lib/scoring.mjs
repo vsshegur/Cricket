@@ -12,7 +12,7 @@ function configure(raw){
   return {overs,balls,maxBowler,noBall,noBallCounts:!!raw.noBallCounts,freeHit:!!raw.freeHit,lastMan:!!raw.lastMan}
 }
 
-function newScore({id,groupId,teams,first,rules,actor,device}){
+function newScore({id,groupId,teams,first,rules,actor,device,common=null}){
   assert(['A','B'].includes(first),'Select batting team')
   assert(typeof actor==='string'&&typeof device==='string'&&device.length>=16,'Missing scorer/device')
   const seen=new Set()
@@ -25,13 +25,14 @@ function newScore({id,groupId,teams,first,rules,actor,device}){
       return {id:p.id,name:String(p.name||p.id).slice(0,80)}
     })
   }
-  return {id,groupId,teams:roster,first,rules:configure(rules),umpire:actor,device,epoch:1,revision:0,innings:[{team:first,events:[],locked:false}],status:'live',audit:[],award:null}
+  if(common){assert(typeof common.id==='string'&&common.id.length>0&&!seen.has(common.id),'Invalid common player');assert(roster.A.length===roster.B.length&&roster.A.length<30,'Common player requires balanced exclusive teams');const p={id:common.id,name:String(common.name||common.id).slice(0,80)};roster.A.push(p);roster.B.push(p)}
+  return {id,groupId,teams:roster,commonId:common?.id??null,first,rules:configure(rules),umpire:actor,device,epoch:1,revision:0,innings:[{team:first,events:[],locked:false}],status:'live',audit:[],award:null}
 }
 
 function inningsView(state,index){
   const inn=state.innings[index], r=state.rules
   assert(inn,'Innings not found')
-  const team=inn.team, other=team==='A'?'B':'A', bats=state.teams[team], bowls=state.teams[other]
+  const team=inn.team, other=team==='A'?'B':'A', bats=state.teams[team], bowls=state.teams[other].filter(p=>p.id!==state.commonId)
   const bat=Object.fromEntries(bats.map(p=>[p.id,{...p,runs:0,balls:0,fours:0,sixes:0,out:false,dismissal:null,appeared:false}]))
   const bowl=Object.fromEntries(bowls.map(p=>[p.id,{...p,runs:0,balls:0,wickets:0,wides:0,noBalls:0,maidens:0}]))
   const extras={wide:0,noBall:0,bye:0,legBye:0}, fow=[], history=[], overRuns=[]

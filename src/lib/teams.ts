@@ -1,6 +1,6 @@
 // Team generation engine. Pure functions, no Node APIs (runs in browser / Cloudflare).
 export type Mode = 'random' | 'balanced' | 'rotation';
-export type OddChoice = 'substitute' | 'extra';
+export type OddChoice = 'substitute' | 'extra' | 'common';
 export interface PastMatch { teamA: string[]; teamB: string[] }   // confirmed matches, NEWEST first
 export interface Result { teamA: string[]; teamB: string[]; substitute?: string; score: number; repeatedPairs: number; newPairs: number }
 
@@ -45,7 +45,7 @@ export function scoreTeams(a: string[], b: string[], hist: Map<string, number>, 
 function candidate(players: string[], fdg: string[], odd: OddChoice): { a: string[]; b: string[]; sub?: string } {
   const f = new Set(fdg), rest = shuffle(players.filter(p => !f.has(p))), first = shuffle(players.filter(p => f.has(p)));
   let sub: string | undefined;
-  if (players.length % 2 === 1 && odd === 'substitute') sub = rest.length ? rest.pop() : first.pop();
+  if (players.length % 2 === 1 && (odd === 'substitute' || odd === 'common')) sub = rest.length ? rest.pop() : first.pop();
   const n = players.length - (sub ? 1 : 0);
   let na = Math.floor(n / 2); if (n % 2 === 1 && randInt(2) === 1) na++;     // 'extra' player goes to a random team
   const nb = n - na;
@@ -60,7 +60,7 @@ export function generateTeams(players: string[], fdg: string[], mode: Mode, hist
   if (players.length < 4) throw new Error('Need at least 4 players');
   const ids = new Set(players); fdg = fdg.filter(p => ids.has(p));
   const tries = mode === 'random' ? 1 : Math.min(400, 40 + players.length * 15);
-  const pool = Array.from({ length: tries }, () => { const c = candidate(players, fdg, odd); return { c, s: scoreTeams(c.a, c.b, hist, mode) }; })
+  const pool = Array.from({ length: tries }, () => { const c = candidate(players, fdg, odd); return { c, s: scoreTeams(odd==='common'&&c.sub?[...c.a,c.sub]:c.a, odd==='common'&&c.sub?[...c.b,c.sub]:c.b, hist, mode) }; })
     .sort((x, y) => x.s.score - y.s.score);
   const best = pool[0].s.score, tol = mode === 'rotation' ? 0.1 : 0.25;               // near-best set, then random pick => fair but unpredictable
   const near = pool.filter(p => p.s.score <= best * (1 + tol) + 0.01).slice(0, Math.max(3, Math.ceil(pool.length * 0.1)));

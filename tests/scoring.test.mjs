@@ -54,3 +54,19 @@ function scoringTests(){
   return checks
 }
 console.log('Scoring assertions passed:',scoringTests())
+
+// Common player appears in both batting orders, never in bowling orders; unique statistics identity.
+{
+ const teams={A:['a','b','c','d'].map(id=>({id,name:id})),B:['w','x','y','z'].map(id=>({id,name:id}))}
+ const device='device_abcdefghijkl',common={id:'shared',name:'Common'}
+ let s=newScore({id:'common-match',groupId:'g',teams,common,first:'A',rules:{overs:1},actor:'u1',device})
+ const check=(x)=>assert(x,'Common player regression')
+ check(s.teams.A.length===5&&s.teams.B.length===5&&s.commonId==='shared')
+ check(inningsView(s,0).bat.some(p=>p.id==='shared')&&!inningsView(s,0).bowl.some(p=>p.id==='shared'))
+ let seq=0; const act=(kind,event)=>s=applyCommand(s,{id:'common_test_'+String(++seq).padStart(8,'0'),kind,event,device,epoch:s.epoch,revision:s.revision},'u1')
+ act('event',{kind:'open',striker:'shared',non:'a',bowler:'w'})
+ for(let i=0;i<6;i++)act('event',{kind:'ball',runs:0})
+ act('lock');check(inningsView(s,1).bat.some(p=>p.id==='shared')&&!inningsView(s,1).bowl.some(p=>p.id==='shared'))
+ act('event',{kind:'open',striker:'shared',non:'x',bowler:'a'});act('event',{kind:'ball',runs:1});act('lock');check(s.result.winner==='B'&&s.result.margin===4)
+ console.log('Common player: 4 assertions passed')
+}
