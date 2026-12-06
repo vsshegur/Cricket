@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.local
+*.log
+*service-account*.json
+*serviceAccount*.json
+*firebase-adminsdk*.json
+*.sqlite
+*.sqlite3
+*.sql.backup
+migration-backup/

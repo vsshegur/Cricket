@@ -1,0 +1,25 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    {
+      "collectionGroup": "scores",
+      "fieldPath": "state",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "live",
+      "fieldPath": "snapshot",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "matches",
+      "fieldPath": "match_players",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "photos",
+      "fieldPath": "data",
+      "indexes": []
+    }
+  ]
+}

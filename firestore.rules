@@ -1,0 +1,14 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verified() { return request.auth != null && request.auth.token.email_verified == true; }
+    function member(groupId) { return verified() && exists(/databases/$(database)/documents/groups/$(groupId)/members/$(request.auth.uid)); }
+    // Only public-to-group live match projections are exposed to the client SDK.
+    // All writes and all private records are handled by authenticated Pages Functions.
+    match /groups/{gid}/live/{mid} {
+      allow get, list: if member(gid);
+      allow create, update, delete: if false;
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
