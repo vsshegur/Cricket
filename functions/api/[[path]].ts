@@ -1,5 +1,6 @@
 import { firestore, identity, HttpError, check, id, random, sha, segment } from '../lib/firestore'
 import { newScore, applyCommand, inningsView, candidates } from '../../src/lib/scoring.mjs'
+import { statsFor, aggregateCareer } from '../../src/lib/leaderboards.mjs'
 
 const json=(d:any,status=200)=>new Response(JSON.stringify(d),{status,headers:{'content-type':'application/json','cache-control':'no-store','x-content-type-options':'nosniff'}})
 const text=(x:any,max=80)=>typeof x==='string'?x.trim().slice(0,max):''
@@ -17,18 +18,6 @@ const publicScore=(s:any)=>({...s,device:null,audit:s.audit.map(({fingerprint,..
 function projection(s:any){
   const v=s.innings.map((_:any,i:number)=>inningsView(s,i))
   return {status:s.status,revision:s.revision,umpire:s.umpire,updated_at:Date.now(),snapshot:JSON.stringify(publicScore(s)),summary:v.map((x:any)=>({team:x.team,runs:x.runs,wickets:x.wickets,overs:x.overs,locked:x.locked})),result:s.result||null}
-}
-function statsFor(s:any){
-  const out:Record<string,any>={}
-  const row=(p:any)=>out[p.id]??={id:p.id,name:p.name,runs:0,balls:0,fours:0,sixes:0,innings:0,outs:0,highest:0,wickets:0,bowlRuns:0,bowlBalls:0,maidens:0,catches:0,runOuts:0,stumpings:0}
-  for(let i=0;i<s.innings.length;i++){
-    const v=inningsView(s,i)
-    for(const p of v.bat){const z=row(p);z.runs+=p.runs;z.balls+=p.balls;z.fours+=p.fours;z.sixes+=p.sixes;z.innings+=p.appeared?1:0;z.outs+=p.out?1:0;z.highest=Math.max(z.highest,p.runs)
-      if(p.dismissal?.fielder){const f=v.bowl.find((b:any)=>b.id===p.dismissal.fielder);if(f){const r=row(f);if(p.dismissal.type==='caught')r.catches++;if(p.dismissal.type==='runOut')r.runOuts++;if(p.dismissal.type==='stumped')r.stumpings++}}
-    }
-    for(const p of v.bowl){const z=row(p);z.wickets+=p.wickets;z.bowlRuns+=p.runs;z.bowlBalls+=p.balls;z.maidens+=p.maidens}
-  }
-  return Object.values(out)
 }
 export const onRequest=async({request,env}:any)=>{
   try{return await route(request,env)}catch(e:any){if(e instanceof HttpError)return json({error:e.message},e.status);console.error('API failure',e?.name);return json({error:'Server error. Your score was not confirmed; retry safely.'},500)}
@@ -179,9 +168,16 @@ async function route(req:Request,env:any){
       }
     }
     if(sub==='career'&&m==='GET'){
-      await need(g);const all=(await db.query('matches','group_id',g)).map(x=>x.data).filter(x=>x.status==='complete'),stats:Record<string,any>={}
-      for(const match of all)for(const p of match.career||[]){const z=stats[p.id]??={id:p.id,name:p.name,matches:0,runs:0,balls:0,fours:0,sixes:0,innings:0,outs:0,highest:0,wickets:0,bowlRuns:0,bowlBalls:0,maidens:0,catches:0,runOuts:0,stumpings:0,awards:0};z.matches++;for(const k of ['runs','balls','fours','sixes','innings','outs','wickets','bowlRuns','bowlBalls','maidens','catches','runOuts','stumpings'])z[k]+=p[k]||0;z.highest=Math.max(z.highest,p.highest||0);if(match.award===p.id)z.awards++}
-      return json({players:Object.values(stats)})
+      await need(g)
+      const period=url.searchParams.get('period')||'all'
+      check(['all','10','30'].includes(period),400,'Invalid leaderboard period')
+      const all=(await db.query('matches','group_id',g)).map(x=>x.data).filter(x=>x.status==='complete').sort((a,b)=>b.match_date-a.match_date||a.id.localeCompare(b.id))
+      const selected=period==='all'?all:all.slice(0,Number(period))
+      const players=aggregateCareer(selected)
+      // Current display names only. Account identifiers, contact data and private notes never leave the backend.
+      const profiles=await db.list('groups/'+g+'/players')
+      const names=new Map(profiles.map(p=>[p.id,p.data.full_name]))
+      return json({players:players.map(p=>({...p,name:names.get(p.id)||p.name})),matches:selected.length,totalMatches:all.length})
     }
     if(sub==='tosses'&&m==='POST'){await need(g,'player');const b=await body(),key=id();await db.commit([db.put('groups/'+g+'/tosses/'+key,{result:b.result,winner:b.winner,decision:b.decision,created_by:me.id,created_at:Date.now()},{exists:false})]);return json({ok:true})}
   }

@@ -1,5 +1,5 @@
 import { useEffect,useState } from 'react'
-import { Home,Users,Settings,LogOut,Shuffle,History as HistIcon } from 'lucide-react'
+import { Home,Users,Settings,LogOut,Shuffle,History as HistIcon,Trophy } from 'lucide-react'
 import { onAuthStateChanged,signOut } from 'firebase/auth'
 import { auth,ready } from './lib/firebase'
 import { api,msg,poll } from './lib/api'
@@ -11,6 +11,7 @@ import History from './pages/History'
 import Toss from './components/Toss'
 import Scoring from './pages/Scoring'
 import Dashboard from './pages/Dashboard'
+import Career from './pages/Career'
 import { hasPending } from './lib/offline'
 const authUser=()=>{const u=auth?.currentUser;return u?{id:u.uid,name:u.displayName||u.email?.split('@')[0],email:u.email,emailVerified:u.emailVerified}:null}
 const openFromURL=()=>{const p=new URLSearchParams(location.search),id=p.get('score'),g=p.get('group');return id&&g&&/^[A-Za-z0-9_-]+$/.test(id)&&/^[A-Za-z0-9_-]+$/.test(g)?{id,g}:null}
@@ -36,7 +37,7 @@ export default function App(){
   // Dedicated scoring route hides administration while a match is being scored.
   if(selected)return <Scoring key={user.id+':'+selected.id} mid={selected.id} gid={selected.g} user={user} role={groups.find(x=>x.id===selected.g)?.role} onClose={closeScore}/>
   const g=groups.find(x=>x.id===gid),canPlay=g&&g.role!=='viewer'
-  const tabs=[['home',Home,'Home'],['players',Users,'Players'],['match',Shuffle,'Match'],['history',HistIcon,'History'],['group',Settings,'Group']] as const
+  const tabs=[['home',Home,'Home'],['players',Users,'Players'],['match',Shuffle,'Match'],['history',HistIcon,'History'],['rankings',Trophy,'Rankings'],['group',Settings,'Group']] as const
   const none=<p className="card">Create a group or ask its owner for an email invitation.</p>
   return <div className="max-w-3xl mx-auto pb-24">
     {!online&&<p className="bg-amber-700 text-center p-2 text-sm">Offline — open your saved scoring match to continue.</p>}
@@ -46,13 +47,14 @@ export default function App(){
       <button aria-label="Sign out" className="btn2" onClick={logout}><LogOut size={18}/></button></header>
     {note&&<p role="status" className="mx-4 mb-2 card text-sm" onClick={()=>setNote('')}>{note}</p>}
     <main className="px-4">
-      {tab==='home'&&(g?<Dashboard key={gid} gid={gid} user={user} membership={g} onNew={()=>setTab('match')} onToss={()=>setTab('toss')} onScore={openScore}/>:none)}
+      {tab==='home'&&(g?<Dashboard key={gid} gid={gid} user={user} membership={g} onNew={()=>setTab('match')} onToss={()=>setTab('toss')} onRankings={()=>setTab('rankings')} onScore={openScore}/>:none)}
       {tab==='players'&&(g?<Players key={gid} gid={gid} role={g.role}/>:none)}
       {tab==='match'&&(g&&canPlay?<Match key={gid} gid={gid} role={g.role} onScore={openScore}/>:g?<p className="card">Viewers can follow matches but cannot start them.</p>:none)}
+      {tab==='rankings'&&(g?<Career key={gid} gid={gid}/>:none)}
       {tab==='history'&&(g?<History key={gid} gid={gid} role={g.role} onScore={openScore}/>:none)}
       {tab==='toss'&&(canPlay?<Toss gid={gid} standalone/>:none)}
       {tab==='group'&&<Group key={gid} gid={gid} role={g?.role} onChanged={loadGroups} setGid={setGid}/>}
     </main>
-    <nav className="fixed bottom-0 inset-x-0 z-10 bg-[#0f172a] border-t border-slate-800 flex justify-around p-2 pb-[max(.5rem,env(safe-area-inset-bottom))]">{tabs.map(([k,I,l])=><button key={k} onClick={()=>setTab(k)} className={'flex flex-col items-center px-2 py-1 '+(tab===k?'text-lime-400':'text-slate-400')}><I size={22}/><span className="text-xs">{l}</span></button>)}</nav>
+    <nav className="fixed bottom-0 inset-x-0 z-10 bg-[#0f172a] border-t border-slate-800 grid grid-cols-6 p-1 pb-[max(.5rem,env(safe-area-inset-bottom))]">{tabs.map(([k,I,l])=><button key={k} onClick={()=>setTab(k)} className={'flex flex-col items-center min-w-0 px-0.5 py-1 '+(tab===k?'text-lime-400':'text-slate-400')}><I size={22}/><span className="text-[10px] sm:text-xs">{l}</span></button>)}</nav>
   </div>
 }
