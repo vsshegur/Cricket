@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node tests/scoring.test.mjs && node tests/migration.test.mjs",
+    "test": "node tests/scoring.test.mjs && node tests/migration.test.mjs && node tests/roster.test.mjs",
     "build:api": "wrangler pages functions build --outfile=.wrangler/ci-worker.js"
   },
   "dependencies": {

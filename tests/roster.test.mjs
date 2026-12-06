@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict'
+import {exchangePlayers,movePlayer} from '../src/lib/roster.mjs'
+const original={A:['a','b','c','d'],B:['e','f','g','h'],S:['i']},caps={A:'a',B:'e'}
+const regular=exchangePlayers(original,caps,'b','f')
+assert.deepEqual(regular.roster,{A:['a','f','c','d'],B:['e','b','g','h'],S:['i']})
+assert.deepEqual(regular.captains,caps)
+assert.deepEqual(original,{A:['a','b','c','d'],B:['e','f','g','h'],S:['i']})
+const common=exchangePlayers(original,caps,'i','e')
+assert.deepEqual(common.roster,{A:['a','b','c','d'],B:['i','f','g','h'],S:['e']})
+assert.equal(common.captains.B,undefined)
+assert.equal(common.captains.A,'a')
+assert.deepEqual(exchangePlayers(common.roster,common.captains,'e','i').roster,original)
+assert.equal(new Set(Object.values(common.roster).flat()).size,9)
+assert.throws(()=>exchangePlayers(original,caps,'a','b'),/different/)
+assert.throws(()=>exchangePlayers(original,caps,'a','missing'),/different/)
+assert.throws(()=>movePlayer(original,caps,'a',true),/Cannot move/)
+const moved=movePlayer(original,caps,'a')
+assert.equal(moved.roster.A.length,3)
+assert.equal(moved.roster.B.length,5)
+assert.equal(moved.captains.A,undefined)
+assert.throws(()=>movePlayer({A:['a','b'],B:['c','d'],S:[]},{},'a'),/Cannot move/)
+console.log('Roster exchange: 15 assertions passed')

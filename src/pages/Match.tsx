@@ -4,6 +4,7 @@ import { usePlayers } from '../lib/usePlayers'
 import { generateTeams, buildHistory, scoreTeams, randInt, Mode } from '../lib/teams'
 import Toss from '../components/Toss'
 import Share from '../components/Share'
+import { exchangePlayers, movePlayer } from '../lib/roster.mjs'
 
 export default function Match({ gid, role, onScore }: { gid: string; role: string; onScore: (id:string)=>void }) {
   const canEdit = role !== 'viewer'
@@ -18,6 +19,8 @@ export default function Match({ gid, role, onScore }: { gid: string; role: strin
   const [caps, setCaps] = useState<{ A?: string; B?: string }>({}), [tap, setTap] = useState<string | null>(null), [capMode, setCapMode] = useState(false)
   const [toss, setToss] = useState<any>(null), [busy, setBusy] = useState(false), [err, setErr] = useState('')
   const [open, setOpen] = useState(false)
+  const [exchange,setExchange]=useState(false),[second,setSecond]=useState<string|null>(null),[editNote,setEditNote]=useState(''),[tossKey,setTossKey]=useState(0)
+  const [previous,setPrevious]=useState<{roster:typeof L;captains:typeof caps}|null>(null)
 
   const byId = (id: string) => list.find(p => p.id === id)
   const toggle = (id: string, arr: string[], set: (v: string[]) => void) => set(arr.includes(id) ? arr.filter(x => x !== id) : [...arr, id])
@@ -41,20 +44,37 @@ export default function Match({ gid, role, onScore }: { gid: string; role: strin
         setHist(h)
       }
       const r = generateTeams(sel, fdg.filter(x => sel.includes(x)), mode, h, odd)
-      setL({ A: r.teamA, B: r.teamB, S: r.substitute ? [r.substitute] : [] }); setCaps({}); setTap(null); setStep('teams')
+      setL({ A: r.teamA, B: r.teamB, S: r.substitute ? [r.substitute] : [] }); setCaps({}); setTap(null); setSecond(null); setExchange(false); setCapMode(false); setPrevious(null);setEditNote('');setToss(null);setTossKey(k=>k+1); setStep('teams')
     } catch (e) { setErr(msg(e)) } finally { setBusy(false) }
   }
-  function press(id: string) {
-    if (capMode) { const w = where(id); if (w !== 'S') setCaps(c => ({ ...c, [w]: id })); return }
-    if (!tap || tap === id) return setTap(tap === id ? null : id)
-    const a = where(tap), b = where(id)
-    if (a === b) return setTap(id)
-    const n = { A: [...L.A], B: [...L.B], S: [...L.S] }; n[a][n[a].indexOf(tap)] = id; n[b][n[b].indexOf(id)] = tap
-    setL(n); setTap(null); setCaps(c => ({ A: n.A.includes(c.A!) ? c.A : undefined, B: n.B.includes(c.B!) ? c.B : undefined }))
+  function resetSelection(){setTap(null);setSecond(null)}
+  function applyRoster(next:any,message:string){
+    setPrevious({roster:L,captains:caps});setL(next.roster);setCaps(next.captains)
+    resetSelection();setEditNote(message+(toss?' · Toss reset because teams changed.':''))
+    setToss(null);setTossKey(k=>k+1)
   }
-  function moveTapped() {
-    if (!tap) return; const a = where(tap); if (a === 'S' || (odd==='common'&&L.S.length)) return
-    const to = a === 'A' ? 'B' : 'A'; setL({ ...L, [a]: L[a].filter(x => x !== tap), [to]: [...L[to], tap] }); setCaps(c => ({ ...c, [a]: c[a] === tap ? undefined : c[a] })); setTap(null)
+  function press(id: string) {
+    if(busy||open)return
+    if(capMode){const w=where(id);if(w!=='S')setCaps(c=>({...c,[w]:id}));return}
+    if(!exchange)setExchange(true)
+    if(tap===id){resetSelection();return}
+    if(!tap||where(tap)===where(id)){setTap(id);setSecond(null);return}
+    setSecond(second===id?null:id)
+  }
+  function confirmExchange(){
+    if(!tap||!second||busy)return
+    try{const next=exchangePlayers(L,caps,tap,second);applyRoster(next,(byId(tap)?.full_name||tap)+' ↔ '+(byId(second)?.full_name||second)+' exchanged.')}
+    catch(e){setErr(msg(e))}
+  }
+  function moveTapped(){
+    if(!tap||busy)return
+    try{applyRoster(movePlayer(L,caps,tap,odd==='common'&&L.S.length>0),(byId(tap)?.full_name||tap)+' moved to the other team.')}
+    catch(e){setErr(msg(e))}
+  }
+  function undoEdit(){
+    if(!previous||busy)return
+    setL(previous.roster);setCaps(previous.captains);setPrevious(null);resetSelection()
+    setToss(null);setTossKey(k=>k+1);setEditNote('Last team change undone. Please conduct a fresh toss.')
   }
   async function confirmSave() {
     if (busy) return; setBusy(true); setErr('')
@@ -89,17 +109,18 @@ export default function Match({ gid, role, onScore }: { gid: string; role: strin
     <div className="flex gap-2"><button className="btn2" onClick={() => setStep('pick')}>Back</button><button className="btn flex-1" disabled={busy} onClick={() => generate()}>{busy ? 'Generating…' : 'Generate teams'}</button></div></div>)
 
   const Team = ({ t }: { t: 'A' | 'B' }) => <div className="card space-y-2"><h3 className="font-bold">Team {t} <span className="text-slate-400 text-sm">({L[t].length+(odd==='common'?L.S.length:0)})</span></h3>
-    {L[t].map(id => <button key={id} onClick={() => press(id)} className={`flex items-center gap-2 w-full p-1 rounded-lg ${tap === id ? 'bg-lime-400/20 ring-1 ring-lime-400' : ''}`}><Face id={id} /><span className="flex-1 text-left">{byId(id)?.full_name}</span>{caps[t] === id && <span className="text-xs bg-lime-400 text-slate-900 rounded px-1">C</span>}</button>)}</div>
+    {L[t].map(id => <button key={id} onClick={() => press(id)} aria-pressed={tap===id||second===id} className={`flex items-center gap-2 w-full min-h-[48px] p-1 rounded-lg ${tap===id?'bg-lime-400/20 ring-2 ring-lime-400':second===id?'bg-sky-400/20 ring-2 ring-sky-400':exchange&&tap&&where(tap)!==t?'ring-1 ring-slate-500':''}`}><Face id={id} /><span className="flex-1 min-w-0 text-left break-words">{byId(id)?.full_name}</span>{(tap===id||second===id)&&<span className="text-xs font-bold">{tap===id?'1':'2'}</span>}{caps[t] === id && <span className="text-xs bg-lime-400 text-slate-900 rounded px-1">C</span>}</button>)}</div>
   return (<div className="space-y-3">
+    <div className="card space-y-2"><div className="flex flex-wrap items-center gap-2"><h2 className="font-bold flex-1">Adjust shuffled teams</h2><button className={exchange?'btn':'btn2'} aria-pressed={exchange} onClick={()=>{setExchange(!exchange);setCapMode(false);resetSelection();setEditNote('')}}>{exchange?'Finish exchange mode':'⇄ Exchange players'}</button></div><p className="text-sm text-slate-300">{capMode?'Tap a player to appoint captain.':exchange?(tap?(second?'Review the selected pair and confirm Exchange.':'Select a player in another team or the common/substitute slot.'):'Select the first player to exchange.'):'Tap any player or use Exchange players to swap two people without shuffling again.'}</p>{editNote&&<p role="status" className="text-sm text-lime-300">{editNote}</p>}{previous&&<button className="btn2 w-full" onClick={undoEdit}>↶ Undo last team change</button>}</div>
     <div className="grid grid-cols-2 gap-2"><Team t="A" /><Team t="B" /></div>
-    {L.S.length > 0 && <div className="card"><p className="text-sm text-slate-400">{odd==='common'?'Common player · bats for both teams (no bowling or credited fielding)':'Substitute'}</p>{L.S.map(id => <button key={id} onClick={() => press(id)} className={`flex items-center gap-2 p-1 rounded-lg ${tap === id ? 'ring-1 ring-lime-400' : ''}`}><Face id={id} />{byId(id)?.full_name}</button>)}</div>}
-    <p className="text-xs text-slate-400">Tap one player, then another on the other team to swap. {capMode && 'Captain mode: tap a player to make captain.'}</p>
-    <div className="grid grid-cols-2 gap-2"><button className="btn2" onClick={() => generate(true)}>Shuffle again</button><button className="btn2" disabled={!tap || where(tap) === 'S'||(odd==='common'&&L.S.length>0)} onClick={moveTapped}>Move to other team</button>
-      <button className="btn2" disabled={!L.A.length||!L.B.length} onClick={() => setCaps({ A: L.A[randInt(L.A.length)], B: L.B[randInt(L.B.length)] })}>Random captains</button><button className={`btn2 ${capMode ? 'ring-2 ring-lime-400' : ''}`} onClick={() => setCapMode(!capMode)}>Pick captains</button></div>
+    {L.S.length > 0 && <div className="card"><p className="text-sm text-slate-400">{odd==='common'?'Common player · bats for both teams (no bowling or credited fielding)':'Substitute'}</p>{L.S.map(id => <button key={id} onClick={() => press(id)} aria-pressed={tap===id||second===id} className={`flex items-center gap-2 min-h-[48px] p-1 rounded-lg ${tap===id?'ring-2 ring-lime-400':second===id?'ring-2 ring-sky-400':''}`}><Face id={id} />{byId(id)?.full_name}{(tap===id||second===id)&&<span className="font-bold text-xs">{tap===id?'1':'2'}</span>}</button>)}</div>}
+    {exchange&&tap&&<div className="card space-y-2" aria-live="polite"><p className="text-sm">Selected: <b>{byId(tap)?.full_name||tap}</b>{second&&<> ↔ <b>{byId(second)?.full_name||second}</b></>}</p><div className="flex gap-2"><button className="btn flex-1" disabled={!second||busy} onClick={confirmExchange}>⇄ Confirm exchange</button><button className="btn2" onClick={resetSelection}>Clear</button></div><p className="text-xs text-slate-400">Team sizes stay unchanged. Any captain who leaves their team must be reselected.</p></div>}
+    <div className="grid grid-cols-2 gap-2"><button className="btn2" onClick={() => generate(true)}>Shuffle again</button><button className="btn2" disabled={!tap || !!second || capMode || busy || where(tap) === 'S'||(odd==='common'&&L.S.length>0)||L[where(tap)].length<=2} onClick={moveTapped}>Move to other team</button>
+      <button className="btn2" disabled={!L.A.length||!L.B.length} onClick={() => setCaps({ A: L.A[randInt(L.A.length)], B: L.B[randInt(L.B.length)] })}>Random captains</button><button className={`btn2 ${capMode ? 'ring-2 ring-lime-400' : ''}`} onClick={() => {setCapMode(!capMode);setExchange(false);resetSelection()}}>Pick captains</button></div>
     <div className="card text-sm">Team balance: repeated pairs {sc.repeated} · new pairs {sc.fresh} · score {sc.score.toFixed(2)}</div>
-    <Toss gid={gid} onDone={setToss} />
+    <Toss key={tossKey} gid={gid} onDone={setToss} />
     {err && <p className="text-red-400 text-sm">{err}</p>}
-    <div className="flex gap-2"><button className="btn2" onClick={() => setStep('setup')}>Back</button><button className="btn flex-1" disabled={busy || L.A.length < 2 || L.B.length < 2} onClick={() => setOpen(true)}>Confirm teams</button></div>
+    <div className="flex gap-2"><button className="btn2" onClick={() => setStep('setup')}>Back</button><button className="btn flex-1" disabled={busy || !!second || L.A.length < 2 || L.B.length < 2} onClick={() => setOpen(true)}>Confirm teams</button></div>
     {open && <div className="fixed inset-0 bg-black/70 grid place-items-center z-10 p-4"><div className="card space-y-3"><p>{purpose==='teams'?'Save teams and toss without scoring?':'Save these teams and prepare a scorecard?'}{!toss?.decision && ' (No toss result recorded.)'}</p><div className="flex gap-2"><button className="btn2 flex-1" onClick={() => setOpen(false)}>Cancel</button><button className="btn flex-1" disabled={busy} onClick={confirmSave}>{busy ? 'Saving…' : 'Save match'}</button></div></div></div>}
   </div>)
 }
