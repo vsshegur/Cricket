@@ -1,40 +1,32 @@
 import { useEffect, useState } from 'react'
-import { sb, msg } from '../lib/supabase'
+import { api, msg, poll } from '../lib/api'
 
-export default function Group({ gid, role, userId, onChanged, setGid }: any) {
-  const [name, setName] = useState(''); const [members, setMembers] = useState<any[]>([]); const [invs, setInvs] = useState<any[]>([])
-  const [email, setEmail] = useState(''); const [r, setR] = useState('organizer'); const [link, setLink] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
+export default function Group({ gid, role, onChanged, setGid }: any) {
+  const [name, setName] = useState(''), [members, setMembers] = useState<any[]>([]), [invs, setInvs] = useState<any[]>([])
+  const [r, setR] = useState('organizer'), [link, setLink] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
   const owner = role === 'owner'
-
   async function load() {
     if (!gid) return
-    const { data: m } = await sb.from('group_members').select('user_id, role').eq('group_id', gid).eq('status', 'active')
-    const { data: p } = await sb.from('profiles').select('id, email, display_name').in('id', (m || []).map((x: any) => x.user_id))
-    setMembers((m || []).map((x: any) => ({ ...x, ...(p || []).find((y: any) => y.id === x.user_id) })))
-    if (owner) { const { data } = await sb.from('group_invitations').select('*').eq('group_id', gid).order('created_at', { ascending: false }); setInvs(data || []) }
+    try { setMembers((await api('GET', `/groups/${gid}/members`)).members); if (owner) setInvs((await api('GET', `/groups/${gid}/invites`)).invites) } catch (e) { setErr(msg(e)) }
   }
-  useEffect(() => { load() }, [gid, role])
-  const run = async (fn: () => Promise<any>) => { if (busy) return; setBusy(true); setErr(''); try { const { data, error } = await fn(); if (error) throw error; await load(); return data } catch (e) { setErr(msg(e)) } finally { setBusy(false) } }
-  const status = (i: any) => i.accepted_at ? 'Accepted' : i.revoked_at ? 'Revoked' : new Date(i.expires_at) < new Date() ? 'Expired' : 'Pending'
-  const invite = async (em: string, rl: string, revokeId?: string) => {
-    const tok = await run(async () => { if (revokeId) await sb.rpc('revoke_invitation', { p_id: revokeId }); return sb.rpc('create_invitation', { p_group: gid, p_email: em, p_role: rl }) })
-    if (tok) { setLink(`${location.origin}/?token=${tok}`); setEmail('') }
-  }
+  useEffect(() => { load(); return poll(load) }, [gid, role])
+  const run = async (fn: () => Promise<any>) => { if (busy) return; setBusy(true); setErr(''); try { const d = await fn(); await load(); return d } catch (e) { setErr(msg(e)) } finally { setBusy(false) } }
+  const status = (i: any) => i.used_at ? 'Used' : i.revoked_at ? 'Revoked' : i.expires_at < Date.now() ? 'Expired' : 'Pending'
   return (<div className="space-y-4">
     {err && <p className="text-red-400 text-sm">{err}</p>}
     <div className="card space-y-2"><h2 className="font-bold">Create a new group</h2>
       <input className="inp" placeholder="Group name" value={name} onChange={e => setName(e.target.value)} />
-      <button className="btn w-full" disabled={!name.trim() || busy} onClick={async () => { const id = await run(() => sb.rpc('create_group', { p_name: name })); if (id) { setName(''); await onChanged(); setGid(id) } }}>Create group</button></div>
+      <button className="btn w-full" disabled={!name.trim() || busy} onClick={async () => { const d = await run(() => api('POST', '/groups', { name })); if (d) { setName(''); await onChanged(); setGid(d.id) } }}>Create group</button></div>
     {gid && <div className="card space-y-2"><h2 className="font-bold">Members</h2>
-      {members.map(m => <div key={m.user_id} className="flex items-center gap-2 text-sm"><span className="flex-1 truncate">{m.display_name || m.email}<br /><span className="text-slate-400">{m.email}</span></span>
-        {owner && m.role !== 'owner' ? <><select className="inp !w-auto" value={m.role} onChange={e => run(() => sb.rpc('set_member_role', { p_group: gid, p_user: m.user_id, p_role: e.target.value }))}><option value="organizer">Organizer</option><option value="viewer">Viewer</option></select>
-          <button className="btn2" onClick={() => confirm('Remove this member? They lose access immediately.') && run(() => sb.rpc('remove_member', { p_group: gid, p_user: m.user_id }))}>Remove</button></> : <span className="text-lime-300">{m.role}</span>}</div>)}</div>}
+      {members.map(m => <div key={m.user_id} className="flex items-center gap-2 text-sm"><span className="flex-1 truncate">{m.display_name}<br /><span className="text-slate-400">{m.email}</span></span>
+        {owner && m.role !== 'owner' ? <><select className="inp !w-auto" value={m.role} onChange={e => run(() => api('PATCH', `/groups/${gid}/members/${m.user_id}`, { role: e.target.value }))}><option value="organizer">Organizer</option><option value="viewer">Viewer</option></select>
+          <button className="btn2" onClick={() => confirm('Remove this member? They lose access immediately.') && run(() => api('DELETE', `/groups/${gid}/members/${m.user_id}`))}>Remove</button></> : <span className="text-lime-300">{m.role}</span>}</div>)}</div>}
     {owner && <div className="card space-y-2"><h2 className="font-bold">Invite someone</h2>
-      <input className="inp" type="email" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} />
-      <select className="inp" value={r} onChange={e => setR(e.target.value)}><option value="organizer">Organizer</option><option value="viewer">Viewer</option></select>
-      <button className="btn w-full" disabled={!email || busy} onClick={() => invite(email, r)}>Create invitation link</button>
-      {link && <div className="text-sm break-all space-y-2"><p>Send this one-time link to them (shown only now):</p><p className="text-lime-300">{link}</p><button className="btn2" onClick={() => navigator.clipboard.writeText(link)}>Copy link</button></div>}
-      {invs.map(i => <div key={i.id} className="flex items-center gap-2 text-sm"><span className="flex-1 truncate">{i.invited_email} · {i.role} · {status(i)}</span>
-        {status(i) === 'Pending' && <><button className="btn2" onClick={() => invite(i.invited_email, i.role, i.id)}>Resend</button><button className="btn2" onClick={() => run(() => sb.rpc('revoke_invitation', { p_id: i.id }))}>Revoke</button></>}</div>)}</div>}
+      <p className="text-xs text-slate-400">They open the link, create an account (or sign in) and join. A link works once and expires in 7 days.</p>
+      <select className="inp" value={r} onChange={e => setR(e.target.value)}><option value="organizer">Organizer (can manage matches)</option><option value="viewer">Viewer (read only)</option></select>
+      <button className="btn w-full" disabled={busy} onClick={async () => { const d = await run(() => api('POST', `/groups/${gid}/invites`, { role: r })); if (d) setLink(`${location.origin}/?token=${d.token}`) }}>Create invitation link</button>
+      {link && <div className="text-sm break-all space-y-2"><p>Send this link to them (shown only now):</p><p className="text-lime-300">{link}</p><button className="btn2" onClick={() => navigator.clipboard.writeText(link)}>Copy link</button></div>}
+      {invs.map(i => <div key={i.id} className="flex items-center gap-2 text-sm"><span className="flex-1">{i.role} · {new Date(i.created_at).toLocaleDateString()} · {status(i)}</span>
+        {status(i) === 'Pending' && <button className="btn2" onClick={() => run(() => api('DELETE', '/invites/' + i.id))}>Revoke</button>}</div>)}</div>}
   </div>)
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { sb, msg } from '../lib/supabase'
+import { api, msg } from '../lib/api'
 import { usePlayers } from '../lib/usePlayers'
 import { generateTeams, buildHistory, scoreTeams, randInt, Mode } from '../lib/teams'
 import Toss from '../components/Toss'
@@ -23,9 +23,7 @@ export default function Match({ gid, role }: { gid: string; role: string }) {
 
   async function addGuest() {
     if (!guest.trim()) return
-    const { data, error } = await sb.from('players').insert({ group_id: gid, full_name: guest.trim(), is_guest: true }).select().single()
-    if (error) return setErr(msg(error))
-    setGuest(''); await reload(); setSel(s => [...s, data.id])
+    try { const d = await api('POST', `/groups/${gid}/players`, { full_name: guest.trim(), is_guest: true }); setGuest(''); await reload(); setSel(s => [...s, d.id]) } catch (e) { setErr(msg(e)) }
   }
   async function generate(keepHist = false) {
     setBusy(true); setErr('')
@@ -34,10 +32,8 @@ export default function Match({ gid, role }: { gid: string; role: string }) {
       if (!keepHist) {
         if (mode === 'random') h = new Map()
         else {
-          const { data: ms } = await sb.from('matches').select('id').eq('group_id', gid).eq('status', 'confirmed').order('match_date', { ascending: false }).limit(win || 200)
-          const ids = (ms || []).map((m: any) => m.id)
-          const { data: mp } = ids.length ? await sb.from('match_players').select('match_id,player_id,team,is_substitute').in('match_id', ids) : { data: [] as any[] }
-          h = buildHistory(ids.map(id => ({ teamA: (mp || []).filter((r: any) => r.match_id === id && r.team === 'A' && !r.is_substitute).map((r: any) => r.player_id), teamB: (mp || []).filter((r: any) => r.match_id === id && r.team === 'B' && !r.is_substitute).map((r: any) => r.player_id) })), Infinity)
+          const { matches } = await api('GET', `/groups/${gid}/matches?limit=${win || 1000}`)
+          h = buildHistory(matches.map((x: any) => ({ teamA: x.match_players.filter((r: any) => r.team === 'A' && !r.is_substitute).map((r: any) => r.player_id), teamB: x.match_players.filter((r: any) => r.team === 'B' && !r.is_substitute).map((r: any) => r.player_id) })), Infinity)
         }
         setHist(h)
       }
@@ -60,8 +56,7 @@ export default function Match({ gid, role }: { gid: string; role: string }) {
   async function confirmSave() {
     if (busy) return; setBusy(true); setErr('')
     const players = [...L.A.map(id => ({ player_id: id, team: 'A', is_captain: caps.A === id })), ...L.B.map(id => ({ player_id: id, team: 'B', is_captain: caps.B === id })), ...L.S.map(id => ({ player_id: id, team: null, is_substitute: true }))]
-    const { error } = await sb.rpc('save_match', { p_group: gid, p_match: { fdg: fdg.length, mode, window: win || null, score: scoreTeams(L.A, L.B, hist, mode).score, toss_winner: toss?.winner, toss_result: toss?.result, toss_decision: toss?.decision }, p_players: players })
-    setBusy(false); if (error) return setErr(msg(error)); setOpen(false); setStep('done')
+    try { await api('POST', `/groups/${gid}/matches`, { match: { fdg: fdg.length, mode, window: win || null, score: scoreTeams(L.A, L.B, hist, mode).score, toss_winner: toss?.winner, toss_result: toss?.result, toss_decision: toss?.decision }, players }); setOpen(false); setStep('done') } catch (e) { setErr(msg(e)) } finally { setBusy(false) }
   }
   if (!canEdit) return <p className="card">Only organizers can create matches.</p>
   const sc = scoreTeams(L.A, L.B, hist, mode)

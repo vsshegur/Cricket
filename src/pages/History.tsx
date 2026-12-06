@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { sb, msg } from '../lib/supabase'
+import { api, msg } from '../lib/api'
 import { usePlayers } from '../lib/usePlayers'
 import Share from '../components/Share'
 
@@ -24,15 +24,11 @@ function Detail({ m, canEdit, name, photo, onClose, onChanged }: any) {
   async function save() {
     if (busy) return; setBusy(true); setErr('')
     const players = [...L.A.map(id => ({ player_id: id, team: 'A', is_captain: caps.A === id })), ...L.B.map(id => ({ player_id: id, team: 'B', is_captain: caps.B === id })), ...L.S.map(id => ({ player_id: id, team: null, is_substitute: true }))]
-    const { error } = await sb.rpc('update_match', { p_match: m.id, p_data: t, p_players: players })
-    setBusy(false); if (error) return setErr(msg(error)); onChanged(); onClose()
+    try { await api('PUT', '/matches/' + m.id, { data: t, players }); onChanged(); onClose() } catch (e) { setBusy(false); setErr(msg(e)) }
   }
   async function del() {
     if (busy || !confirm('Delete this match permanently? Pairing history will be recalculated.')) return
-    setBusy(true); const { error } = await sb.from('matches').delete().eq('id', m.id)
-    if (error) { setBusy(false); return setErr(msg(error)) }
-    await sb.from('activity_logs').insert({ group_id: m.group_id, user_id: (await sb.auth.getUser()).data.user?.id, action: 'match_deleted', entity_type: 'match', entity_id: m.id })
-    onChanged(); onClose()
+    setBusy(true); try { await api('DELETE', '/matches/' + m.id); onChanged(); onClose() } catch (e) { setBusy(false); setErr(msg(e)) }
   }
   const Col = ({ k }: { k: 'A' | 'B' | 'S' }) => <div className="card space-y-1"><h3 className="font-bold">{k === 'S' ? 'Substitute' : 'Team ' + k}</h3>
     {L[k].map(id => <button key={id} onClick={() => press(id)} className={`flex w-full text-left p-1 rounded-lg ${tap === id ? 'ring-1 ring-lime-400' : ''}`}><span className="flex-1">{name(id)}</span>{caps[k] === id && <span className="text-xs bg-lime-400 text-slate-900 rounded px-1">C</span>}</button>)}</div>
@@ -52,13 +48,12 @@ function Detail({ m, canEdit, name, photo, onClose, onChanged }: any) {
 
 function Stats({ gid, list, name }: any) {
   const [d, setD] = useState<any>(null), [open, setOpen] = useState(''), [err, setErr] = useState('')
-  useEffect(() => { (async () => {
-    const [a, b, c] = await Promise.all([sb.from('match_players').select('player_id,match_id').eq('group_id', gid), sb.from('matches').select('id,match_date').eq('group_id', gid).eq('status', 'confirmed'), sb.from('pairing_history').select('*').eq('group_id', gid)])
-    if (a.error || b.error || c.error) return setErr(msg(a.error || b.error || c.error))
-    setD({ mp: a.data, dates: Object.fromEntries((b.data || []).map((x: any) => [x.id, x.match_date])), pairs: c.data }) })() }, [gid])
+  useEffect(() => { api('GET', `/groups/${gid}/matches?limit=1000`).then(r => setD(r.matches)).catch(e => setErr(msg(e))) }, [gid])
   if (err) return <p className="text-red-400">{err}</p>; if (!d) return <p className="text-slate-400">Loading…</p>
-  const rows = list.map((p: any) => { const mine = d.mp.filter((r: any) => r.player_id === p.id && d.dates[r.match_id]).map((r: any) => d.dates[r.match_id]).sort().reverse()
-    return { p, n: mine.length, last: mine[0], recent: mine.slice(0, 5), mates: d.pairs.filter((x: any) => x.player1 === p.id || x.player2 === p.id).map((x: any) => ({ id: x.player1 === p.id ? x.player2 : x.player1, n: x.same_team })).filter((x: any) => x.n > 0).sort((a: any, b: any) => b.n - a.n).slice(0, 5) } })
+  const rows = list.map((p: any) => {
+    const mine = d.filter((x: any) => x.match_players.some((r: any) => r.player_id === p.id)), dates = mine.map((x: any) => x.match_date).sort((a: number, b: number) => b - a), cnt: Record<string, number> = {}
+    mine.forEach((x: any) => { const me = x.match_players.find((r: any) => r.player_id === p.id); if (me.team) x.match_players.forEach((r: any) => { if (r.team === me.team && !r.is_substitute && r.player_id !== p.id) cnt[r.player_id] = (cnt[r.player_id] || 0) + 1 }) })
+    return { p, n: mine.length, last: dates[0], recent: dates.slice(0, 5), mates: Object.entries(cnt).map(([id, n]) => ({ id, n })).sort((a, b) => b.n - a.n).slice(0, 5) } })
   return <div className="space-y-2">{rows.map(({ p, n, last, recent, mates }: any) => <div key={p.id} className="card"><button className="w-full flex text-left" onClick={() => setOpen(open === p.id ? '' : p.id)}><span className="flex-1">{p.full_name}{!p.is_active && <span className="text-xs text-slate-500"> (inactive)</span>}</span><span className="text-slate-400 text-sm">{n} matches{last ? ' · ' + fmt(last) : ''}</span></button>
     {open === p.id && <div className="text-sm mt-2 space-y-1"><p className="text-slate-400">Frequent teammates</p>{mates.length ? mates.map((x: any) => <p key={x.id}>{name(x.id)} · {x.n}×</p>) : <p>None yet</p>}<p className="text-slate-400 pt-1">Recent matches</p><p>{recent.length ? recent.map(fmt).join(', ') : 'None yet'}</p></div>}</div>)}</div>
 }
@@ -70,14 +65,14 @@ export default function History({ gid, role }: { gid: string; role: string }) {
   const [open, setOpen] = useState<any>(null), [err, setErr] = useState(''), [loading, setLoading] = useState(true)
   async function load(from = 0) {
     setLoading(true); setErr('')
-    let q = sb.from('matches').select('*, match_players(player_id,team,is_substitute,is_captain)').eq('group_id', gid).eq('status', 'confirmed').order('match_date', { ascending: false })
-    if (pf) { const { data } = await sb.from('match_players').select('match_id').eq('group_id', gid).eq('player_id', pf); q = q.in('id', (data || []).map((x: any) => x.match_id)) }
-    if (df) { const s = new Date(df + 'T00:00:00'), e = new Date(s.getTime() + 864e5); q = q.gte('match_date', s.toISOString()).lt('match_date', e.toISOString()) }
-    const { data, error } = await q.range(from, from + 9); setLoading(false)
-    if (error) return setErr(msg(error))
-    setMs(from ? [...ms, ...(data || [])] : data || []); setMore((data || []).length === 10)
+    try {
+      const qs = new URLSearchParams({ limit: '10', offset: String(from) }); if (pf) qs.set('player', pf)
+      if (df) { const s = new Date(df + 'T00:00:00').getTime(); qs.set('from', String(s)); qs.set('to', String(s + 864e5)) }
+      const { matches } = await api('GET', `/groups/${gid}/matches?${qs}`)
+      setMs(from ? [...ms, ...matches] : matches); setMore(matches.length === 10)
+    } catch (e) { setErr(msg(e)) } finally { setLoading(false) }
   }
-  useEffect(() => { load(); const ch = sb.channel('hist-' + gid).on('postgres_changes', { event: '*', schema: 'public', table: 'matches', filter: `group_id=eq.${gid}` }, () => load()).subscribe(); return () => { sb.removeChannel(ch) } }, [gid, pf, df])
+  useEffect(() => { load() }, [gid, pf, df])
   if (open) return <Detail m={open} canEdit={canEdit} name={name} photo={photo} onClose={() => setOpen(null)} onChanged={() => load()} />
   return (<div className="space-y-3">
     <div className="grid grid-cols-2 gap-2"><button className={view === 'matches' ? 'btn' : 'btn2'} onClick={() => setView('matches')}>Matches</button><button className={view === 'stats' ? 'btn' : 'btn2'} onClick={() => setView('stats')}>Player stats</button></div>

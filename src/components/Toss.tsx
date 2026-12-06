@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { sb, msg } from '../lib/supabase'
+import { api, msg } from '../lib/api'
 import { randInt } from '../lib/teams'
 
 // Team A = Heads, Team B = Tails. Result is secure-random and independent of any past toss.
@@ -26,10 +26,7 @@ export default function Toss({ gid, standalone, onDone }: { gid: string; standal
     {res && <><p className="font-semibold">Team {winner} won the toss ({res}).</p>
       {!decision ? <div className="flex gap-2"><button className="btn2 flex-1" onClick={() => { setDecision('bat'); onDone?.({ winner, result: res, decision: 'bat' }) }}>Bat</button><button className="btn2 flex-1" onClick={() => { setDecision('bowl'); onDone?.({ winner, result: res, decision: 'bowl' }) }}>Bowl</button></div>
         : <p className="text-lime-300">Team {winner} elected to {decision}.</p>}</>}
-    {standalone && res && decision && <button className="btn2 w-full" disabled={saved} onClick={async () => {
-      const { data: u } = await sb.auth.getUser()
-      const { error } = await sb.from('toss_history').insert({ group_id: gid, team_a_side: 'heads', toss_result: res, winner, decision, created_by: u.user?.id })
-      error ? setErr(msg(error)) : setSaved(true) }}>{saved ? 'Saved ✓' : 'Save to toss history'}</button>}
+    {standalone && res && decision && <button className="btn2 w-full" disabled={saved} onClick={async () => { try { await api('POST', `/groups/${gid}/tosses`, { result: res, winner, decision }); setSaved(true) } catch (e) { setErr(msg(e)) } }}>{saved ? 'Saved ✓' : 'Save to toss history'}</button>}
     {err && <p className="text-red-400 text-sm">{err}</p>}
   </div>)
 }
