@@ -4,3 +4,21 @@ body{background:#0b1220;color:#e5e7eb;font-family:system-ui,sans-serif;padding-b
 .btn{background:#a3e635;color:#0b1220;font-weight:600;border-radius:.75rem;padding:.7rem 1rem;min-height:44px}
 .btn:disabled{opacity:.5}.btn2{background:#1e293b;border-radius:.75rem;padding:.6rem .9rem;min-height:44px}
 .inp{background:#0b1220;border:1px solid #334155;border-radius:.75rem;padding:.7rem;width:100%;min-height:44px}
+
+/* Umpire layout: large targets, no horizontal overflow, outdoor high contrast. */
+.score-shell{--score-bg:#0b1220;--score-card:#131c2e;--score-soft:#243247;--score-fg:#f8fafc;background:var(--score-bg);color:var(--score-fg);min-height:100dvh;max-width:680px;margin:auto;padding-bottom:env(safe-area-inset-bottom);font-variant-numeric:tabular-nums}
+.score-shell.score-light{--score-bg:#fff;--score-card:#f1f5f9;--score-soft:#dbe4ee;--score-fg:#101827}
+.score-card{background:var(--score-card);color:var(--score-fg);border-radius:1rem;padding:.9rem;min-width:0}
+.score-shell .card{background:var(--score-card);color:var(--score-fg)}
+.score-shell .inp,.score-shell .btn2{background:var(--score-soft);color:var(--score-fg)}
+.score-soft,.score-primary,.score-danger,.score-run{min-height:48px;border-radius:.8rem;padding:.6rem .8rem;font-weight:700;touch-action:manipulation}
+.score-soft,.score-run{background:var(--score-soft);color:var(--score-fg)}
+.score-primary,.score-accent{background:#a3e635;color:#111827}
+.score-danger{background:#a3152a;color:white}
+.score-run{min-height:64px;font-size:1.8rem}
+.score-shell button:disabled{opacity:.45;cursor:not-allowed}
+.score-ball{display:grid;place-items:center;min-width:38px;height:38px;padding:0 5px;border-radius:999px;background:var(--score-soft);font-size:.85rem;font-weight:700}
+.score-warning{background:#fef3c7;color:#78350f;padding:.8rem;border-radius:.8rem;overflow-wrap:anywhere}
+.score-shell label{display:block;font-size:.9rem}
+.score-shell .text-slate-400,.score-shell .text-slate-300{color:inherit;opacity:.8}
+@media (max-width:360px){.score-run{min-height:54px;font-size:1.5rem}.score-card{padding:.65rem}}

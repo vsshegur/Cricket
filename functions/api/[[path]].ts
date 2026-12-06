@@ -106,13 +106,15 @@ async function route(req:Request,env:any){
         }
         check(m==='DELETE',405,'Unsupported method')
         // Revocation races with scoring/transfer transactions are serialized through member reads.
+        const activeMatches=await db.query('matches','umpire',u,tx)
+        check(!activeMatches.some(x=>x.data.group_id===g&&x.data.status==='live'),409,'Transfer this player’s active umpiring assignments before removal.')
         const pr=a!.data.player_id?await db.get(playerPath(g,a!.data.player_id),tx):null
         return {writes:[db.del(memberPath(g,u)),db.del(linkPath(u,g)),...(pr?[db.put(playerPath(g,pr.id),{...pr.data,linked_uid:null})]:[])],value:null}
       });return json({ok:true})
     }
     if(sub==='member-role'&&m==='PATCH'){
       const u=segment(p[3]),r=role((await body()).role);check(r,400,'Invalid role')
-      await db.atomic(async tx=>{await need(g,'owner',tx);const a=await db.get(memberPath(g,u),tx);check(a&&a.data.role!=='owner',403,'Cannot modify the owner');return {writes:[db.put(memberPath(g,u),{...a!.data,role:r})],value:null}})
+      await db.atomic(async tx=>{await need(g,'owner',tx);const a=await db.get(memberPath(g,u),tx);check(a&&a.data.role!=='owner',403,'Cannot modify the owner');if(r==='viewer'){const activeMatches=await db.query('matches','umpire',u,tx);check(!activeMatches.some(x=>x.data.group_id===g&&x.data.status==='live'),409,'Transfer active umpiring assignments before changing this role.')}return {writes:[db.put(memberPath(g,u),{...a!.data,role:r})],value:null}})
       return json({ok:true})
     }
     if(sub==='invites'){

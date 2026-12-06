@@ -86,7 +86,7 @@ function inningsView(state,index){
     if(e.wicket){
       const w=e.wicket, kinds=['bowled','caught','lbw','runOut','stumped','hitWicket','obstructing','hitTwice','retiredOut']
       assert(kinds.includes(w.type),'Unknown dismissal')
-      assert(w.player===startStriker||w.player===startNon,'Dismissed batter must be at the crease')
+      assert(typeof w.player==='string'&&!!bat[w.player]&&(w.player===startStriker||w.player===startNon),'Dismissed batter must be at the crease')
       if(w.type!=='runOut'&&w.type!=='obstructing'&&w.type!=='retiredOut')assert(w.player===startStriker,'This dismissal applies to the striker')
       if(nb||free)assert(['runOut','obstructing','hitTwice','retiredOut'].includes(w.type),'Dismissal is not allowed on a no-ball/free hit')
       if(wd)assert(['runOut','stumped','hitWicket','obstructing','retiredOut'].includes(w.type),'Dismissal is not allowed on a wide')

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, msg } from '../lib/api'
 import { usePlayers } from '../lib/usePlayers'
 import Share from '../components/Share'
+import Career from './Career'
 
 const fmt = (d: string) => new Date(d).toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' })
 
@@ -58,7 +59,7 @@ function Stats({ gid, list, name }: any) {
     {open === p.id && <div className="text-sm mt-2 space-y-1"><p className="text-slate-400">Frequent teammates</p>{mates.length ? mates.map((x: any) => <p key={x.id}>{name(x.id)} · {x.n}×</p>) : <p>None yet</p>}<p className="text-slate-400 pt-1">Recent matches</p><p>{recent.length ? recent.map(fmt).join(', ') : 'None yet'}</p></div>}</div>)}</div>
 }
 
-export default function History({ gid, role }: { gid: string; role: string }) {
+export default function History({ gid, role, onScore }: { gid: string; role: string; onScore:(id:string)=>void }) {
   const canEdit = role === 'owner' || role === 'organizer'
   const { list, urls } = usePlayers(gid); const photo = (id: string) => urls[list.find(p => p.id === id)?.photo_url]; const name = (id: string) => list.find(p => p.id === id)?.full_name || 'Unknown'
   const [view, setView] = useState<'matches' | 'stats'>('matches'), [ms, setMs] = useState<any[]>([]), [more, setMore] = useState(false), [pf, setPf] = useState(''), [df, setDf] = useState('')
@@ -76,12 +77,12 @@ export default function History({ gid, role }: { gid: string; role: string }) {
   if (open) return <Detail m={open} canEdit={canEdit} name={name} photo={photo} onClose={() => setOpen(null)} onChanged={() => load()} />
   return (<div className="space-y-3">
     <div className="grid grid-cols-2 gap-2"><button className={view === 'matches' ? 'btn' : 'btn2'} onClick={() => setView('matches')}>Matches</button><button className={view === 'stats' ? 'btn' : 'btn2'} onClick={() => setView('stats')}>Player stats</button></div>
-    {view === 'stats' ? <Stats gid={gid} list={list} name={name} /> : <>
+    {view === 'stats' ? <div className="space-y-4"><Career gid={gid}/><h3 className="font-bold">Participation & teammate history</h3><Stats gid={gid} list={list} name={name}/></div> : <>
       <div className="flex gap-2"><select className="inp" value={pf} onChange={e => setPf(e.target.value)}><option value="">All players</option>{list.map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select><input className="inp" type="date" value={df} onChange={e => setDf(e.target.value)} /></div>
       {err && <p className="text-red-400 text-sm">{err}</p>}
       {ms.map(m => { const T = (k: string) => m.match_players.filter((r: any) => r.team === k).map((r: any) => name(r.player_id) + (r.is_captain ? ' (C)' : '')).join(', ')
-        return <button key={m.id} onClick={() => setOpen(m)} className="card w-full text-left space-y-1"><p className="font-semibold">{fmt(m.match_date)} · {m.match_players.length} players</p><p className="text-sm"><b>A:</b> {T('A')}</p><p className="text-sm"><b>B:</b> {T('B')}</p>
-          {m.toss_winner && <p className="text-xs text-lime-300">Team {m.toss_winner} won the toss{m.toss_decision ? ` and elected to ${m.toss_decision}` : ''}</p>}</button> })}
+        return <button key={m.id} onClick={() => m.status==='live'||m.status==='complete'||m.status==='ready'?onScore(m.id):setOpen(m)} className="card w-full text-left space-y-1"><p className="font-semibold">{fmt(m.match_date)} · {m.match_players.length} players</p><p className="text-sm"><b>A:</b> {T('A')}</p><p className="text-sm"><b>B:</b> {T('B')}</p>
+          {m.summary?.map((s:any)=><p key={s.team} className="text-lime-300">Team {s.team}: {s.runs}/{s.wickets} ({s.overs})</p>)}{m.status&&<p className="text-xs uppercase">{m.status}</p>}{m.toss_winner && <p className="text-xs text-lime-300">Team {m.toss_winner} won the toss{m.toss_decision ? ` and elected to ${m.toss_decision}` : ''}</p>}</button> })}
       {loading && <p className="text-slate-400 text-center">Loading…</p>}{!loading && !ms.length && <p className="text-slate-400 text-center">No matches found.</p>}
       {more && !loading && <button className="btn2 w-full" onClick={() => load(ms.length)}>Load more</button>}</>}
   </div>)

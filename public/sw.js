@@ -1,11 +1,14 @@
-// App-shell cache only. Never caches API/Supabase/group data (cross-origin requests are ignored).
-const V = 'cricket-shell-v1'
-self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(['/', '/manifest.webmanifest', '/icon-192.png']))); self.skipWaiting() })
-self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())) })
-self.addEventListener('fetch', e => {
-  const r = e.request, u = new URL(r.url)
-  if (r.method !== 'GET' || u.origin !== location.origin) return
-  if (r.mode === 'navigate') { e.respondWith(fetch(r).then(res => { const cp = res.clone(); caches.open(V).then(c => c.put('/', cp)); return res }).catch(() => caches.match('/'))); return }
-  if (u.pathname.startsWith('/assets/') || /\.(png|webmanifest|svg)$/.test(u.pathname))
-    e.respondWith(caches.match(r).then(hit => hit || fetch(r).then(res => { const cp = res.clone(); caches.open(V).then(c => c.put(r, cp)); return res })))
+const V='cricket-shell-v2'
+const shell=['/','/manifest.webmanifest','/icon-192.png']
+self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(shell)));self.skipWaiting()})
+self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim())})
+self.addEventListener('fetch',e=>{
+ const r=e.request,u=new URL(r.url)
+ if(r.method!=='GET'||u.origin!==self.location.origin||u.pathname.startsWith('/api/'))return
+ if(r.mode==='navigate'){
+  e.respondWith((async()=>{try{const res=await fetch(r);if(res.ok&&res.headers.get('content-type')?.includes('text/html')){const c=await caches.open(V);await c.put('/',res.clone())}return res}catch{return (await caches.open(V)).match('/')||(await caches.match('/'))}})());return
+ }
+ if(u.pathname.startsWith('/assets/')||shell.includes(u.pathname)||u.pathname==='/icon-512.png'||u.pathname==='/apple-touch-icon.png'){
+  e.respondWith((async()=>{const hit=await caches.match(r);if(hit)return hit;const res=await fetch(r);if(res.ok){const c=await caches.open(V);await c.put(r,res.clone())}return res})())
+ }
 })

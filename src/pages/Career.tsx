@@ -1,0 +1,9 @@
+import { useEffect,useState } from 'react'
+import { api,msg } from '../lib/api'
+export default function Career({gid,own}:{gid:string;own?:string}){
+  const [rows,setRows]=useState<any[]>([]),[sort,setSort]=useState('runs'),[err,setErr]=useState(''),[open,setOpen]=useState(own||'')
+  useEffect(()=>{let active=true;api('GET','/groups/'+gid+'/career').then(r=>{if(active)setRows(r.players)}).catch(e=>{if(active)setErr(msg(e))});return()=>{active=false}},[gid])
+  return <section className="space-y-2"><h2 className="font-bold text-lg">{own?'My performance':'Career leaderboards'}</h2>{err&&<p role="alert">{err}</p>}{!own&&<select className="inp" value={sort} onChange={e=>setSort(e.target.value)}>{[['runs','Most runs'],['wickets','Most wickets'],['sixes','Most sixes'],['highest','Highest score'],['catches','Most catches'],['awards','Most awards']].map(([k,v])=><option value={k} key={k}>{v}</option>)}</select>}
+    {rows.filter(p=>!own||p.id===own).sort((a,b)=>b[sort]-a[sort]).map(p=><div key={p.id} className="card space-y-2"><button className="flex w-full text-left font-semibold" onClick={()=>setOpen(open===p.id?'':p.id)}><span className="flex-1">{p.name}</span><span>{p[sort]} {sort}</span></button>{open===p.id&&<div className="grid grid-cols-2 gap-2 text-sm">{[['Matches',p.matches],['Runs',p.runs],['Highest',p.highest],['Average',p.outs?(p.runs/p.outs).toFixed(2):'—'],['Strike rate',p.balls?(p.runs*100/p.balls).toFixed(2):'—'],['4s / 6s',p.fours+' / '+p.sixes],['Wickets',p.wickets],['Bowling average',p.wickets?(p.bowlRuns/p.wickets).toFixed(2):'—'],['Catches',p.catches],['Run-outs',p.runOuts],['Stumpings',p.stumpings],['Awards',p.awards]].map(([k,v])=><div className="bg-slate-800 rounded p-2" key={k}><p className="text-xs text-slate-400">{k}</p><b>{v}</b></div>)}</div>}</div>)}
+    {!rows.some(p=>!own||p.id===own)&&!err&&<p className="card text-sm">No completed scored matches yet.</p>}</section>
+}

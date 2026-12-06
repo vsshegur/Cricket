@@ -18,13 +18,13 @@ export default function Players({ gid, role }: { gid: string; role: string }) {
     if (busy || !edit.full_name?.trim()) return
     setBusy(true); setErr('')
     try {
-      const row: any = { full_name: edit.full_name.trim(), nickname: edit.nickname || null, phone: edit.phone || null, notes: edit.notes || null, is_guest: !!edit.is_guest }
+      const row: any = { full_name: edit.full_name.trim(), nickname: edit.nickname || null, phone: edit.phone || null, notes: edit.notes || null, email: edit.email || null, is_guest: !!edit.is_guest }
       if (edit._obj) { const { key } = await api('POST', `/groups/${gid}/photo`, undefined, await resize(edit._obj)); row.photo_key = key }
-      if (edit.id) await api('PATCH', '/players/' + edit.id, row); else await api('POST', `/groups/${gid}/players`, row)
+      if (edit.id) await api('PATCH', `/groups/${gid}/players/${edit.id}`, row); else await api('POST', `/groups/${gid}/players`, row)
       setEdit(null); reload()
     } catch (e) { setErr(msg(e)) } finally { setBusy(false) }
   }
-  async function toggle(p: any) { try { await api('PATCH', '/players/' + p.id, { is_active: !p.is_active }); reload() } catch (e) { setErr(msg(e)) } }
+  async function toggle(p: any) { try { await api('PATCH', `/groups/${gid}/players/${p.id}`, { is_active: !p.is_active }); reload() } catch (e) { setErr(msg(e)) } }
   const shown = list.filter(p => (show === 'active') === p.is_active && (p.full_name + (p.nickname || '')).toLowerCase().includes(q.toLowerCase()))
   return (<div className="space-y-3">
     <div className="flex gap-2"><div className="relative flex-1"><Search size={16} className="absolute left-3 top-4 text-slate-500" /><input className="inp !pl-9" placeholder="Search players" value={q} onChange={e => setQ(e.target.value)} /></div>
@@ -41,6 +41,7 @@ export default function Players({ gid, role }: { gid: string; role: string }) {
       <h2 className="font-bold">{edit.id ? 'Edit player' : 'New player'}</h2>
       <input className="inp" placeholder="Full name" value={edit.full_name} onChange={e => setEdit({ ...edit, full_name: e.target.value })} />
       <input className="inp" placeholder="Nickname" value={edit.nickname || ''} onChange={e => setEdit({ ...edit, nickname: e.target.value })} />
+      <input className="inp" type="email" disabled={!!edit.linked_uid} placeholder="Player email (optional)" value={edit.email||''} onChange={e=>setEdit({...edit,email:e.target.value})}/><p className="text-xs text-slate-400">{edit.linked_uid?'Account linked':'Set an email, then invite this player from Group.'}</p>
       <input className="inp" placeholder="Phone (optional)" value={edit.phone || ''} onChange={e => setEdit({ ...edit, phone: e.target.value })} />
       <label className="btn2 flex items-center gap-2 justify-center"><Camera size={18} /> Photo<input type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files?.[0] || null; setEdit({ ...edit, _file: f?.name, _obj: f }) }} /></label>
       {edit._file && <p className="text-xs text-lime-300">{edit._file} selected</p>}

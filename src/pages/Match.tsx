@@ -1,12 +1,14 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { api, msg } from '../lib/api'
 import { usePlayers } from '../lib/usePlayers'
 import { generateTeams, buildHistory, scoreTeams, randInt, Mode } from '../lib/teams'
 import Toss from '../components/Toss'
 import Share from '../components/Share'
 
-export default function Match({ gid, role }: { gid: string; role: string }) {
-  const canEdit = role === 'owner' || role === 'organizer'
+export default function Match({ gid, role, onScore }: { gid: string; role: string; onScore: (id:string)=>void }) {
+  const canEdit = role !== 'viewer'
+  const saveId = useRef(crypto.randomUUID())
+  const [savedId,setSavedId]=useState('')
   const { list, urls, reload } = usePlayers(gid)
   const [step, setStep] = useState<'pick' | 'setup' | 'teams' | 'done'>('pick')
   const [sel, setSel] = useState<string[]>([]), [fdg, setFdg] = useState<string[]>([]), [q, setQ] = useState(''), [guest, setGuest] = useState('')
@@ -56,13 +58,13 @@ export default function Match({ gid, role }: { gid: string; role: string }) {
   async function confirmSave() {
     if (busy) return; setBusy(true); setErr('')
     const players = [...L.A.map(id => ({ player_id: id, team: 'A', is_captain: caps.A === id })), ...L.B.map(id => ({ player_id: id, team: 'B', is_captain: caps.B === id })), ...L.S.map(id => ({ player_id: id, team: null, is_substitute: true }))]
-    try { await api('POST', `/groups/${gid}/matches`, { match: { fdg: fdg.length, mode, window: win || null, score: scoreTeams(L.A, L.B, hist, mode).score, toss_winner: toss?.winner, toss_result: toss?.result, toss_decision: toss?.decision }, players }); setOpen(false); setStep('done') } catch (e) { setErr(msg(e)) } finally { setBusy(false) }
+    try { const d=await api('POST', `/groups/${gid}/matches`, { id:saveId.current, match: { fdg: fdg.length, mode, window: win || null, score: scoreTeams(L.A, L.B, hist, mode).score, toss_winner: toss?.winner, toss_result: toss?.result, toss_decision: toss?.decision }, players }); setSavedId(d.id); setOpen(false); setStep('done') } catch (e) { setErr(msg(e)) } finally { setBusy(false) }
   }
-  if (!canEdit) return <p className="card">Only organizers can create matches.</p>
+  if (!canEdit) return <p className="card">Only registered players can create matches.</p>
   const sc = scoreTeams(L.A, L.B, hist, mode)
 
   const sp = (id: string, c?: string) => { const p = byId(id); return { name: p?.full_name || '?', photo: urls[p?.photo_url], captain: c === id } }
-  if (step === 'done') return <div className="space-y-3"><div className="card text-center"><p className="text-xl">Match saved ✓</p></div><Share date={new Date()} A={L.A.map(i => sp(i, caps.A))} B={L.B.map(i => sp(i, caps.B))} S={L.S.map(i => sp(i))} toss={toss} /><div className="card"><button className="btn w-full" onClick={() => { setStep('pick'); setSel([]); setFdg([]); setToss(null) }}>New match</button></div></div>
+  if (step === 'done') return <div className="space-y-3"><div className="card text-center"><p className="text-xl">Match saved ✓</p><button className="btn w-full mt-3" onClick={()=>onScore(savedId)}>Start scoring</button></div><Share date={new Date()} A={L.A.map(i => sp(i, caps.A))} B={L.B.map(i => sp(i, caps.B))} S={L.S.map(i => sp(i))} toss={toss} /><div className="card"><button className="btn w-full" onClick={() => { saveId.current=crypto.randomUUID(); setStep('pick'); setSel([]); setFdg([]); setToss(null) }}>New match</button></div></div>
   if (step === 'pick') {
     const act = list.filter(p => p.is_active && p.full_name.toLowerCase().includes(q.toLowerCase()))
     return (<div className="space-y-3">
@@ -75,7 +77,7 @@ export default function Match({ gid, role }: { gid: string; role: string }) {
     </div>)
   }
   if (step === 'setup') return (<div className="space-y-3">
-    <div className="card space-y-2"><h2 className="font-bold">First Distribution Group</h2><p className="text-xs text-slate-400">Private to organizers. Tap players to include. These are spread evenly across both teams and never shown in announcements.</p>
+    <div className="card space-y-2"><h2 className="font-bold">First Distribution Group</h2><p className="text-xs text-slate-400">Visible to the match creator. Tap players to include. These are spread evenly across both teams and never shown in announcements.</p>
       <div className="grid grid-cols-2 gap-2">{sel.map(id => <button key={id} onClick={() => toggle(id, fdg, setFdg)} className={`card flex items-center gap-2 ${fdg.includes(id) ? 'ring-2 ring-sky-400' : ''}`}><Face id={id} /><span className="truncate">{byId(id)?.full_name}</span></button>)}</div>
       <p className="text-sm">Group size: {fdg.length}</p></div>
     <div className="card space-y-2"><select className="inp" value={mode} onChange={e => setMode(e.target.value as Mode)}><option value="random">Pure Random</option><option value="balanced">Balanced Random (default)</option><option value="rotation">Maximum Rotation</option></select>
@@ -91,11 +93,11 @@ export default function Match({ gid, role }: { gid: string; role: string }) {
     {L.S.length > 0 && <div className="card"><p className="text-sm text-slate-400">Substitute</p>{L.S.map(id => <button key={id} onClick={() => press(id)} className={`flex items-center gap-2 p-1 rounded-lg ${tap === id ? 'ring-1 ring-lime-400' : ''}`}><Face id={id} />{byId(id)?.full_name}</button>)}</div>}
     <p className="text-xs text-slate-400">Tap one player, then another on the other team to swap. {capMode && 'Captain mode: tap a player to make captain.'}</p>
     <div className="grid grid-cols-2 gap-2"><button className="btn2" onClick={() => generate(true)}>Shuffle again</button><button className="btn2" disabled={!tap || where(tap) === 'S'} onClick={moveTapped}>Move to other team</button>
-      <button className="btn2" onClick={() => setCaps({ A: L.A[randInt(L.A.length)], B: L.B[randInt(L.B.length)] })}>Random captains</button><button className={`btn2 ${capMode ? 'ring-2 ring-lime-400' : ''}`} onClick={() => setCapMode(!capMode)}>Pick captains</button></div>
-    <div className="card text-sm">Organizer only: repeated pairs {sc.repeated} · new pairs {sc.fresh} · score {sc.score.toFixed(2)}</div>
+      <button className="btn2" disabled={!L.A.length||!L.B.length} onClick={() => setCaps({ A: L.A[randInt(L.A.length)], B: L.B[randInt(L.B.length)] })}>Random captains</button><button className={`btn2 ${capMode ? 'ring-2 ring-lime-400' : ''}`} onClick={() => setCapMode(!capMode)}>Pick captains</button></div>
+    <div className="card text-sm">Team balance: repeated pairs {sc.repeated} · new pairs {sc.fresh} · score {sc.score.toFixed(2)}</div>
     <Toss gid={gid} onDone={setToss} />
     {err && <p className="text-red-400 text-sm">{err}</p>}
-    <div className="flex gap-2"><button className="btn2" onClick={() => setStep('setup')}>Back</button><button className="btn flex-1" disabled={busy || !L.A.length || !L.B.length} onClick={() => setOpen(true)}>Confirm teams</button></div>
+    <div className="flex gap-2"><button className="btn2" onClick={() => setStep('setup')}>Back</button><button className="btn flex-1" disabled={busy || L.A.length < 2 || L.B.length < 2} onClick={() => setOpen(true)}>Confirm teams</button></div>
     {open && <div className="fixed inset-0 bg-black/70 grid place-items-center z-10 p-4"><div className="card space-y-3"><p>Save these teams to match history?{!toss?.decision && ' (No toss result recorded.)'}</p><div className="flex gap-2"><button className="btn2 flex-1" onClick={() => setOpen(false)}>Cancel</button><button className="btn flex-1" disabled={busy} onClick={confirmSave}>{busy ? 'Saving…' : 'Save match'}</button></div></div></div>}
   </div>)
 }
