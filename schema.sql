@@ -11,3 +11,4 @@ CREATE TABLE matches (id TEXT PRIMARY KEY, group_id TEXT NOT NULL, match_date IN
 CREATE INDEX matches_group ON matches(group_id, match_date DESC);
 CREATE TABLE match_players (match_id TEXT NOT NULL, player_id TEXT NOT NULL, team TEXT, is_substitute INTEGER NOT NULL DEFAULT 0, is_captain INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (match_id, player_id));
 CREATE TABLE tosses (id TEXT PRIMARY KEY, group_id TEXT NOT NULL, match_id TEXT, result TEXT, winner TEXT, decision TEXT, created_by TEXT, created_at INTEGER);
+CREATE TABLE photos (key TEXT PRIMARY KEY, group_id TEXT NOT NULL, data TEXT NOT NULL);

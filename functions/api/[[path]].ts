@@ -1,4 +1,4 @@
-// Cloudflare Pages Function: the whole backend. Bindings required: DB (D1), PHOTOS (R2).
+// Cloudflare Pages Function: the whole backend. Binding required: DB (D1). Photos are stored in D1 too (no R2, no card needed).
 class Err extends Error { s: number; constructor(s: number, m: string) { super(m); this.s = s } }
 const J = (d: any, s = 200, h: any = {}) => new Response(JSON.stringify(d), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...h } })
 const hex = (b: any) => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('')
@@ -19,7 +19,7 @@ export const onRequest = async ({ request, env }: any) => {
 
 async function route(req: Request, env: any) {
   const u = new URL(req.url), p = u.pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean), m = req.method, DB = env.DB
-  if (!DB || !env.PHOTOS) throw new Err(500, 'Server not set up yet: add the DB and PHOTOS bindings in Cloudflare (see SETUP.md).')
+  if (!DB) throw new Err(500, 'Server not set up yet: add the DB binding in Cloudflare (see SETUP.md).')
   if (m !== 'GET' && req.headers.get('x-requested-with') !== 'fetch') throw new Err(403, 'Bad request')
   const st = (sql: string, ...a: any[]) => DB.prepare(sql).bind(...a)
   const one = (sql: string, ...a: any[]): Promise<any> => st(sql, ...a).first()
@@ -92,8 +92,10 @@ async function route(req: Request, env: any) {
     }
     if (sub === 'photo' && m === 'POST') {
       await need(g, 'e'); const buf = await req.arrayBuffer(), h = new Uint8Array(buf.slice(0, 2))
-      if (!buf.byteLength || buf.byteLength > 2e6 || h[0] !== 0xff || h[1] !== 0xd8) throw new Err(400, 'Photo must be a JPEG under 2 MB.')
-      const key = `${g}/${rnd(12)}.jpg`; await env.PHOTOS.put(key, buf, { httpMetadata: { contentType: 'image/jpeg' } }); return J({ key })
+      if (!buf.byteLength || buf.byteLength > 3e5 || h[0] !== 0xff || h[1] !== 0xd8) throw new Err(400, 'Photo must be a JPEG under 300 KB.')
+      const key = `${g}/${rnd(12)}.jpg`, bytes = new Uint8Array(buf); let s = ''
+      for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192))
+      await st('INSERT INTO photos VALUES (?,?,?)', key, g, btoa(s)).run(); return J({ key })
     }
     if (sub === 'players') {
       if (m === 'GET') { await need(g, 'm'); return J({ players: (await all('SELECT * FROM players WHERE group_id=? ORDER BY full_name COLLATE NOCASE', g)).map(r => ({ ...r, is_active: !!r.is_active, is_guest: !!r.is_guest, photo_url: r.photo_key ? '/api/photo/' + r.photo_key : null })) }) }
@@ -152,8 +154,9 @@ async function route(req: Request, env: any) {
     return J({ group_id: inv.group_id })
   }
   if (p[0] === 'photo' && p.length === 3 && m === 'GET') {
-    await need(p[1], 'm'); const o = await env.PHOTOS.get(p.join('/').slice(6)); if (!o) throw new Err(404, 'Not found')
-    return new Response(o.body, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' } })
+    await need(p[1], 'm'); const o = await one('SELECT data FROM photos WHERE key=?', p.join('/').slice(6)); if (!o) throw new Err(404, 'Not found')
+    const bin = atob(o.data), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+    return new Response(bytes, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' } })
   }
   throw new Err(404, 'Not found')
 }

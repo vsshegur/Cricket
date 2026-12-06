@@ -4,10 +4,10 @@ import { api, msg } from '../lib/api'
 import { usePlayers } from '../lib/usePlayers'
 
 async function resize(file: File): Promise<Blob> {
-  const img = await createImageBitmap(file), s = Math.min(1, 512 / Math.max(img.width, img.height))
+  const img = await createImageBitmap(file), s = Math.min(1, 384 / Math.max(img.width, img.height))
   const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s)
   c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
-  return new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('Image failed')), 'image/jpeg', 0.8))
+  return new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('Image failed')), 'image/jpeg', 0.75))
 }
 
 export default function Players({ gid, role }: { gid: string; role: string }) {
