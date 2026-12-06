@@ -12,3 +12,9 @@ dist/
 *.sqlite3
 *.sql.backup
 migration-backup/
+
+.wrangler/
+*.backup.sql
+migration-backup/
+.dev.vars
+.dev.vars.*

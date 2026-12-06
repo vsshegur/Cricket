@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node tests/scoring.test.mjs"
+    "test": "node tests/scoring.test.mjs && node tests/migration.test.mjs",
+    "build:api": "wrangler pages functions build --outfile=.wrangler/ci-worker.js"
   },
   "dependencies": {
     "lucide-react": "^0.453.0",
@@ -22,6 +23,7 @@
     "typescript": "^5.5.0",
     "vite": "^5.4.0",
     "@types/react": "^18.3.3",
-    "@types/react-dom": "^18.3.0"
+    "@types/react-dom": "^18.3.0",
+    "wrangler": "^4.50.0"
   }
 }
